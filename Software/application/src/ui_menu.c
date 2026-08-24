@@ -1,27 +1,44 @@
+/**
+ ******************************************************************************
+ * @file           : ui_menu.c
+ * @author         : Haoyi Chen
+ * @brief          : Motor monitor menu tree, windows, and their callbacks
+ ******************************************************************************
+ * @details
+ * Defines the concrete `MenuPage`/`MenuItem`/`MenuWindow` data for the OLED
+ * menu (main tiles menu, motor settings, protection settings, device info,
+ * ...) on top of the generic `drivers/oled_ui_core/OLED_UI` engine, plus the
+ * callbacks that translate menu actions into calls on `motor_ui_model.h`.
+ * See ui_menu.h for the layering rule this file exists to preserve: it is
+ * the only application file allowed to include `OLED_UI.h`.
+ ******************************************************************************
+ */
+
 #include "ui_menu.h"
 #include "motor.h"
 #include "SEGGER_RTT.h"
 #include "motor_ui_model.h"
 
-/*Motor Monitor Menu Data - Main interface with PWM settings, overcurrent protection, and device info*/
+/* Motor Monitor Menu Data - Main interface with PWM settings, overcurrent protection, and device info */
 
-// External motor control variables from motor.c
+/* External motor control variables from motor.c */
 extern Motor_Config_t motor_config;
 
-// UI system control variables
+/* UI system control variables (defined by the OLED_UI engine) */
 extern bool ColorMode;
 extern bool OLED_UI_ShowFps;
 extern int32_t OLED_UI_Brightness;
 
-static float motor_current_limit = 2.0f;               // Current limit for UI (not saved to Flash)
+/** @brief Current limit shown in the UI; not persisted to flash (display-only for now). */
+static float motor_current_limit = 2.0f;
 
 static void MotorConfigWindowConfirm(void);
 static void MotorConfigWindowCancel(void);
 
-// Speed setting for animations
+/** @brief Shared animation speed for menu transitions (see `General_MovingSpeed`). */
 #define SPEED 8
 
-// Overcurrent Protection Popup Windows
+/** @brief Transient popup shown when overcurrent protection trips. */
 MenuWindow OvercurrentFaultWindow = {
 	.General_Width = 110,
 	.General_Height = 40,
@@ -33,6 +50,7 @@ MenuWindow OvercurrentFaultWindow = {
 	.General_ContinueTime = 2.0f,
 };
 
+/** @brief Transient popup shown while the motor is auto-restarting. */
 MenuWindow MotorRestartWindow = {
 	.General_Width = 110,
 	.General_Height = 40,
@@ -44,7 +62,7 @@ MenuWindow MotorRestartWindow = {
 	.General_ContinueTime = 1.5f,
 };
 
-// System restart required popup window (persistent)
+/** @brief Persistent popup shown once max restart attempts is reached (@see General_ContinueTime = -1). */
 MenuWindow SystemRestartWindow = {
 	.General_Width = 120,
 	.General_Height = 50,
@@ -53,17 +71,17 @@ MenuWindow SystemRestartWindow = {
 	.Text_FontSideDistance = 5,
 	.Text_FontTopDistance = 20,
 	.General_WindowType = WINDOW_ROUNDRECTANGLE,
-	.General_ContinueTime = -1.0f,  // Negative value means permanent window
+	.General_ContinueTime = -1.0f,  /* Negative value means permanent window */
 };
 
-// Max restart attempts reached decision menu items
+/** @brief Menu items for the "max restart attempts reached" decision list. */
 MenuItem MaxRestartDecisionMenuItems[] = {
 	{.General_item_text = "Retry Motor Start",.General_callback = UserDecisionRetryMotor,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL,.List_IntBox = NULL},
 	{.General_item_text = "Cancel & Disable",.General_callback = UserDecisionCancelMotor,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL,.List_IntBox = NULL},
-	{.General_item_text = NULL}  // Terminator
+	{.General_item_text = NULL}  /* Terminator */
 };
 
-// Max restart decision menu page
+/** @brief Menu page for the "max restart attempts reached" decision list. */
 MenuPage MaxRestartDecisionMenuPage = {
 	.General_MenuType = MENU_TYPE_LIST,
 	.General_MovingSpeed = SPEED,
@@ -76,7 +94,7 @@ MenuPage MaxRestartDecisionMenuPage = {
 	.General_ShowAuxiliaryFunction = NULL,
 };
 
-// PWM Duty Cycle Setting Window
+/** @brief PWM duty cycle setting window (bound to motor_ui_model.pwm_duty_percent). */
 MenuWindow PWMDutyWindow = {
 	.General_Width = 80,
 	.General_Height = 28,
@@ -98,7 +116,7 @@ MenuWindow PWMDutyWindow = {
 	.Prob_SideDistance = 4,
 };
 
-// PWM Frequency Setting Window
+/** @brief PWM frequency setting window (bound to motor_ui_model.pwm_frequency_khz). */
 MenuWindow PWMFrequencyWindow = {
 	.General_Width = 80,
 	.General_Height = 28,
@@ -120,7 +138,7 @@ MenuWindow PWMFrequencyWindow = {
 	.Prob_SideDistance = 4,
 };
 
-// Restart Delay Setting Window  
+/** @brief Auto-restart delay setting window (bound to motor_ui_model.restart_delay_ms). */
 MenuWindow RestartDelayWindow = {
 	.General_Width = 80,
 	.General_Height = 28,
@@ -142,7 +160,7 @@ MenuWindow RestartDelayWindow = {
 	.Prob_SideDistance = 4,
 };
 
-// Max Restart Attempts Setting Window
+/** @brief Max restart attempts setting window (bound to motor_ui_model.max_restart_attempts). */
 MenuWindow MaxRestartAttemptsWindow = {
 	.General_Width = 80,
 	.General_Height = 28,
@@ -164,7 +182,7 @@ MenuWindow MaxRestartAttemptsWindow = {
 	.Prob_SideDistance = 4,
 };
 
-// Current Limit Setting Window
+/** @brief Current limit setting window (UI-only, not yet persisted to config). */
 MenuWindow CurrentLimitWindow = {
 	.General_Width = 80,
 	.General_Height = 28,
@@ -184,7 +202,7 @@ MenuWindow CurrentLimitWindow = {
 	.Prob_SideDistance = 4,
 };
 
-// Screen Brightness Setting Window
+/** @brief OLED screen brightness setting window. */
 MenuWindow SetBrightnessWindow = {
 	.General_Width = 80,
 	.General_Height = 28,
@@ -204,7 +222,7 @@ MenuWindow SetBrightnessWindow = {
 	.Prob_SideDistance = 4,
 };
 
-// PID Target Speed Setting Window (as percentage of max RPM)
+/** @brief PID target speed setting window (percentage of motor_max_rpm). */
 MenuWindow PIDTargetSpeedWindow = {
 	.General_Width = 80,
 	.General_Height = 28,
@@ -227,12 +245,21 @@ MenuWindow PIDTargetSpeedWindow = {
 };
 
 
+/**
+ * @brief Start editing a config field and open its setting window.
+ * @details Shared helper behind all the single-field setting windows below:
+ *          opens a transaction via motor_ui_begin_edit() then shows @p window,
+ *          which is wired to call MotorConfigWindowConfirm()/Cancel() on exit.
+ * @param field Field being edited.
+ * @param window Window to display for the edit.
+ */
 static void MotorConfigWindowBegin(Motor_UI_Field_t field, MenuWindow *window)
 {
 	motor_ui_begin_edit(field);
 	OLED_UI_CreateWindow(window);
 }
 
+/** @brief Shared `General_OnConfirm` handler: commits the pending field edit. */
 static void MotorConfigWindowConfirm(void)
 {
 	if (!motor_ui_confirm_edit()) {
@@ -240,26 +267,31 @@ static void MotorConfigWindowConfirm(void)
 	}
 }
 
+/** @brief Shared `General_OnCancel` handler: discards the pending field edit. */
 static void MotorConfigWindowCancel(void)
 {
 	motor_ui_cancel_edit();
 }
 
+/** @brief Open the PWM duty cycle setting window. */
 void PWMDutySettingWindow(void)
 {
 	MotorConfigWindowBegin(MOTOR_UI_FIELD_PWM_DUTY, &PWMDutyWindow);
 }
 
+/** @brief Open the PWM frequency setting window. */
 void PWMFrequencySettingWindow(void)
 {
 	MotorConfigWindowBegin(MOTOR_UI_FIELD_PWM_FREQUENCY, &PWMFrequencyWindow);
 }
 
+/** @brief Open the auto-restart delay setting window. */
 void RestartDelaySettingWindow(void)
 {
 	MotorConfigWindowBegin(MOTOR_UI_FIELD_RESTART_DELAY, &RestartDelayWindow);
 }
 
+/** @brief Open the max restart attempts setting window. */
 void MaxRestartAttemptsSettingWindow(void)
 {
 	MotorConfigWindowBegin(MOTOR_UI_FIELD_MAX_RESTART_ATTEMPTS, &MaxRestartAttemptsWindow);
@@ -272,6 +304,10 @@ void ProtectionSaveCallback(void){
 	(void)motor_ui_commit_protection();
 }
 
+/**
+ * @brief Set the output source and return to the parent menu.
+ * @param output_source New output source selector (0=Disabled, 1=STM32, 2=FPGA).
+ */
 static void SetOutputSource(uint8_t output_source)
 {
 	(void)motor_ui_set_output_source(output_source);
@@ -428,16 +464,16 @@ void PIDSpeedControlMenuCallback(void)
     
 }
 
-//主菜单的菜单项
+/** @brief Main menu items (tiles): top-level navigation. */
 MenuItem MainMenuItems[] = {
 	{.General_item_text = "Motor Settings",.General_callback = NULL,.General_SubMenuPage = &MotorMenuPage,.Tiles_Icon = Image_motor},
 	{.General_item_text = "Overcurrent Protection",.General_callback = NULL,.General_SubMenuPage = &ProtectionMenuPage,.Tiles_Icon = Image_protection},
 	{.General_item_text = "Device Info",.General_callback = NULL,.General_SubMenuPage = &DeviceInfoMenuPage,.Tiles_Icon = Image_device_info},
-	
-	{.General_item_text = NULL},/*最后一项的General_item_text置为NULL，表示该项为分割线*/
+
+	{.General_item_text = NULL},/* Last item's General_item_text is NULL, marking it as the array terminator */
 };
 
-// Motor Settings Tiles Menu Items
+/** @brief Motor Settings submenu items (tiles). */
 MenuItem MotorMenuItems[] = {
 	{.General_item_text = "Output Source",.General_callback = NULL,.General_SubMenuPage = &OutputSourceMenuPage,.Tiles_Icon = Image_output_source},
 	{.General_item_text = "PWM Control",.General_callback = NULL,.General_SubMenuPage = &PWMControlMenuPage,.Tiles_Icon = Image_pwm_control},
@@ -446,7 +482,7 @@ MenuItem MotorMenuItems[] = {
 	{.General_item_text = NULL}, // Terminator
 };
 
-// Output Source Selection Menu Items
+/** @brief Output source selection menu items (Disabled / STM32 / FPGA). */
 MenuItem OutputSourceMenuItems[] = {
 	{.General_item_text = "Disabled",.General_callback = SetOutputSourceDisabled,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL},
 	{.General_item_text = "STM32",.General_callback = SetOutputSourceSTM32,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL},
@@ -456,7 +492,7 @@ MenuItem OutputSourceMenuItems[] = {
 	{.General_item_text = NULL},
 };
 
-// PWM Control Menu Items
+/** @brief PWM Control submenu items. */
 MenuItem PWMControlMenuItems[] = {
 	{.General_item_text = "PWM Frequency",.General_callback = PWMFrequencySettingWindow,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL,.List_FloatBox = &motor_ui_model.pwm_frequency_khz},
 	{.General_item_text = "PWM Duty",.General_callback = PWMDutySettingWindow,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL,.List_FloatBox = &motor_ui_model.pwm_duty_percent},
@@ -466,7 +502,7 @@ MenuItem PWMControlMenuItems[] = {
 	{.General_item_text = NULL},
 };
 
-// PID Speed Control Menu Items
+/** @brief PID Speed Control submenu items. */
 MenuItem PIDControlMenuItems[] = {
 	{.General_item_text = "Target Speed %",.General_callback = PIDTargetSpeedSettingWindow,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL,.List_FloatBox = &motor_ui_model.pid_target_speed_percent},
 	{.General_item_text = "Motor Direction",.General_callback = NULL,.General_SubMenuPage = &PIDDirectionMenuPage,.List_BoolRadioBox = NULL},
@@ -475,7 +511,7 @@ MenuItem PIDControlMenuItems[] = {
 	{.General_item_text = NULL},
 };
 
-//电机方向选择菜单项
+/** @brief Motor direction selection menu items (shared by PWM and PID direction submenus). */
 MenuItem MotorDirectionMenuItems[] = {
 	{.General_item_text = "Clockwise",.General_callback = SetDirectionClockwise,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL},
 	{.General_item_text = "Counter-clockwise",.General_callback = SetDirectionCounterclockwise,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL},
@@ -484,7 +520,7 @@ MenuItem MotorDirectionMenuItems[] = {
 	{.General_item_text = NULL},
 };
 
-//过流保护菜单项内容数组
+/** @brief Overcurrent Protection submenu items. */
 MenuItem ProtectionMenuItems[] = {
 	{.General_item_text = "Protection Enable",.General_callback = ProtectionSaveCallback,.General_SubMenuPage = NULL,.List_BoolRadioBox = &motor_ui_model.overcurrent_protection},
 	{.General_item_text = "Auto Restart",.General_callback = ProtectionSaveCallback,.General_SubMenuPage = NULL,.List_BoolRadioBox = &motor_ui_model.auto_restart},
@@ -495,6 +531,7 @@ MenuItem ProtectionMenuItems[] = {
 	{.General_item_text = NULL}, // Terminator
 };
 
+/** @brief Device Info submenu items (static hardware/build info, read-only). */
 MenuItem DeviceInfoMenuItems[] = {
         {.General_item_text = "-[Author:]",.General_callback = NULL,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL},
         {.General_item_text = " Haoyi Chen",.General_callback = NULL,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL},
@@ -510,28 +547,30 @@ MenuItem DeviceInfoMenuItems[] = {
 	{.General_item_text = " INA 169",.General_callback = NULL,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL},
 	{.General_item_text = "[Back]",.General_callback = OLED_UI_Back,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL},
 
-	{.General_item_text = NULL},/*最后一项的General_item_text置为NULL，表示该项为分割线*/
+	{.General_item_text = NULL},/* Last item's General_item_text is NULL, marking it as the array terminator */
 };
 
+/** @brief Root menu page (tiles): Motor Settings / Overcurrent Protection / Device Info. */
 MenuPage MainMenuPage = {
-	//通用属性，必填
-	.General_MenuType = MENU_TYPE_TILES,  		 //菜单类型为磁贴类型
-	.General_CursorStyle = NOT_SHOW,			 //光标类型
-	.General_FontSize = OLED_UI_FONT_16,			//字高
-	.General_ParentMenuPage = NULL,				//由于这是根菜单，所以父菜单为NULL
-	.General_LineSpace = 5,						//磁贴间距 单位：像素（对于磁贴类型菜单，此值表示每个磁贴之间的间距）
-	.General_MoveStyle = PID_CURVE,				//移动方式
-	.General_MovingSpeed = SPEED,					//动画移动速度(此值根据实际效果调整)
-	.General_ShowAuxiliaryFunction = NULL,		 //显示辅助函数
-	.General_MenuItems = MainMenuItems,			//菜单项内容数组
+	// Common properties, required
+	.General_MenuType = MENU_TYPE_TILES,  		 // Tiles menu type
+	.General_CursorStyle = NOT_SHOW,			 // Cursor type
+	.General_FontSize = OLED_UI_FONT_16,			// Font size
+	.General_ParentMenuPage = NULL,				// Root menu, so no parent
+	.General_LineSpace = 5,						// Tile spacing in pixels (gap between tiles)
+	.General_MoveStyle = PID_CURVE,				// Movement animation style
+	.General_MovingSpeed = SPEED,					// Animation speed (tune to taste)
+	.General_ShowAuxiliaryFunction = NULL,		 // Auxiliary display function
+	.General_MenuItems = MainMenuItems,			// Menu items array
 
-	//特殊属性，根据.General_MenuType的类型选择
-	.Tiles_ScreenHeight = 64,					//屏幕高度
-	.Tiles_ScreenWidth = 128,						//屏幕宽度
-	.Tiles_TileWidth = 32,						 //磁贴宽度
-	.Tiles_TileHeight = 32,						 //磁贴高度
+	// Special properties for tiles menu type
+	.Tiles_ScreenHeight = 64,					// Screen height
+	.Tiles_ScreenWidth = 128,						// Screen width
+	.Tiles_TileWidth = 32,						 // Tile width
+	.Tiles_TileHeight = 32,						 // Tile height
 };
 
+/** @brief Motor Settings menu page (tiles): Output Source / PWM Control / PID Speed Control. */
 MenuPage MotorMenuPage = {
 	// Common properties, required
 	.General_MenuType = MENU_TYPE_TILES,  		// Tiles menu type
@@ -551,6 +590,7 @@ MenuPage MotorMenuPage = {
 	.Tiles_TileHeight = 32,						// Tile height
 };
 
+/** @brief PWM Control menu page (list). */
 MenuPage PWMControlMenuPage = {
 	// Common properties, required
 	.General_MenuType = MENU_TYPE_LIST,  		// List menu type
@@ -572,6 +612,7 @@ MenuPage PWMControlMenuPage = {
 	.List_StartPointY = 2,                      // List start Y coordinate
 };
 
+/** @brief PID Speed Control menu page (list). */
 MenuPage PIDControlMenuPage = {
 	// Common properties, required
 	.General_MenuType = MENU_TYPE_LIST,  		// List menu type
@@ -593,66 +634,70 @@ MenuPage PIDControlMenuPage = {
 	.List_StartPointY = 2,                      // List start Y coordinate
 };
 
+/** @brief Overcurrent Protection menu page (list). */
 MenuPage ProtectionMenuPage = {
-	//通用属性，必填
-	.General_MenuType = MENU_TYPE_LIST,  		 //菜单类型为列表类型
-	.General_CursorStyle = REVERSE_ROUNDRECTANGLE,	 //光标类型为线型
-	.General_FontSize = OLED_UI_FONT_12,			//字高
-	.General_ParentMenuPage = &MainMenuPage,		 //父菜单为主菜单
-	.General_LineSpace = 4,						//行间距 单位：像素
-	.General_MoveStyle = UNLINEAR,				//移动方式为非线性曲线动画
-	.General_MovingSpeed = SPEED,					//动画移动速度(此值根据实际效果调整)
-	.General_ShowAuxiliaryFunction = NULL,		 //显示辅助函数
-	.General_MenuItems = ProtectionMenuItems,		 //菜单项内容数组
+	// Common properties, required
+	.General_MenuType = MENU_TYPE_LIST,  		 // List menu type
+	.General_CursorStyle = REVERSE_ROUNDRECTANGLE,	 // Cursor style
+	.General_FontSize = OLED_UI_FONT_12,			// Font size
+	.General_ParentMenuPage = &MainMenuPage,		 // Parent menu is main menu
+	.General_LineSpace = 4,						// Line spacing in pixels
+	.General_MoveStyle = UNLINEAR,				// Non-linear animation
+	.General_MovingSpeed = SPEED,					// Animation speed (tune to taste)
+	.General_ShowAuxiliaryFunction = NULL,		 // Auxiliary display function
+	.General_MenuItems = ProtectionMenuItems,		 // Menu items array
 
-	//特殊属性，根据.General_MenuType的类型选择
-	.List_MenuArea = {0, 0, 128, 64},			 //列表显示区域
-	.List_IfDrawFrame = false,					 //是否显示边框
-	.List_IfDrawLinePerfix = true,				 //是否显示行前缀
-	.List_StartPointX = 4,                        //列表起始点X坐标
-	.List_StartPointY = 2,                        //列表起始点Y坐标
+	// Special properties for list menu type
+	.List_MenuArea = {0, 0, 128, 64},			 // List display area
+	.List_IfDrawFrame = false,					 // Whether to draw frame
+	.List_IfDrawLinePerfix = true,				 // Whether to draw line prefix
+	.List_StartPointX = 4,                        // List start X coordinate
+	.List_StartPointY = 2,                        // List start Y coordinate
 };
 
+/** @brief Device Info menu page (list, read-only entries). */
 MenuPage DeviceInfoMenuPage = {
-	//通用属性，必填
-	.General_MenuType = MENU_TYPE_LIST,  		 //菜单类型为列表类型
-	.General_CursorStyle = REVERSE_BLOCK,	 //光标类型为圆角矩形
-	.General_FontSize = OLED_UI_FONT_12,			//字高
-	.General_ParentMenuPage = &MainMenuPage,		 //父菜单为主菜单
-	.General_LineSpace = 4,						//行间距 单位：像素
-	.General_MoveStyle = UNLINEAR,				//移动方式为非线性曲线动画
-	.General_MovingSpeed = SPEED,					//动画移动速度(此值根据实际效果调整)
-	.General_ShowAuxiliaryFunction = NULL,		 //显示辅助函数
-	.General_MenuItems = DeviceInfoMenuItems,		 //菜单项内容数组
+	// Common properties, required
+	.General_MenuType = MENU_TYPE_LIST,  		 // List menu type
+	.General_CursorStyle = REVERSE_BLOCK,	 // Cursor style
+	.General_FontSize = OLED_UI_FONT_12,			// Font size
+	.General_ParentMenuPage = &MainMenuPage,		 // Parent menu is main menu
+	.General_LineSpace = 4,						// Line spacing in pixels
+	.General_MoveStyle = UNLINEAR,				// Non-linear animation
+	.General_MovingSpeed = SPEED,					// Animation speed (tune to taste)
+	.General_ShowAuxiliaryFunction = NULL,		 // Auxiliary display function
+	.General_MenuItems = DeviceInfoMenuItems,		 // Menu items array
 
-	//特殊属性，根据.General_MenuType的类型选择
-	.List_MenuArea = {0, 0, 128, 64},			 //列表显示区域
-	.List_IfDrawFrame = false,					 //是否显示边框
-	.List_IfDrawLinePerfix = false,				 //是否显示行前缀
-	.List_StartPointX = 4,                        //列表起始点X坐标
-	.List_StartPointY = 2,                        //列表起始点Y坐标
+	// Special properties for list menu type
+	.List_MenuArea = {0, 0, 128, 64},			 // List display area
+	.List_IfDrawFrame = false,					 // Whether to draw frame
+	.List_IfDrawLinePerfix = false,				 // Whether to draw line prefix
+	.List_StartPointX = 4,                        // List start X coordinate
+	.List_StartPointY = 2,                        // List start Y coordinate
 };
 
+/** @brief Output Source selection menu page (list, under Motor Settings). */
 MenuPage OutputSourceMenuPage = {
-	//通用属性，必填
-	.General_MenuType = MENU_TYPE_LIST,  		 //菜单类型为列表类型
-	.General_CursorStyle = REVERSE_ROUNDRECTANGLE,	 //光标类型为圆角矩形
-	.General_FontSize = OLED_UI_FONT_12,			//字高
-	.General_ParentMenuPage = &MotorMenuPage,		 //父菜单为电机菜单
-	.General_LineSpace = 4,						//行间距 单位：像素
-	.General_MoveStyle = UNLINEAR,				//移动方式为非线性曲线动画
-	.General_MovingSpeed = SPEED,					//动画移动速度(此值根据实际效果调整)
-	.General_ShowAuxiliaryFunction = NULL,		 //显示辅助函数
-	.General_MenuItems = OutputSourceMenuItems,		 //菜单项内容数组
+	// Common properties, required
+	.General_MenuType = MENU_TYPE_LIST,  		 // List menu type
+	.General_CursorStyle = REVERSE_ROUNDRECTANGLE,	 // Cursor style
+	.General_FontSize = OLED_UI_FONT_12,			// Font size
+	.General_ParentMenuPage = &MotorMenuPage,		 // Parent menu is motor menu
+	.General_LineSpace = 4,						// Line spacing in pixels
+	.General_MoveStyle = UNLINEAR,				// Non-linear animation
+	.General_MovingSpeed = SPEED,					// Animation speed (tune to taste)
+	.General_ShowAuxiliaryFunction = NULL,		 // Auxiliary display function
+	.General_MenuItems = OutputSourceMenuItems,		 // Menu items array
 
-	//特殊属性，根据.General_MenuType的类型选择
-	.List_MenuArea = {0, 0, 128, 64},			 //列表显示区域
-	.List_IfDrawFrame = false,					 //是否显示边框
-	.List_IfDrawLinePerfix = false,				 //是否显示行前缀
-	.List_StartPointX = 4,                        //列表起始点X坐标
-	.List_StartPointY = 2,                        //列表起始点Y坐标
+	// Special properties for list menu type
+	.List_MenuArea = {0, 0, 128, 64},			 // List display area
+	.List_IfDrawFrame = false,					 // Whether to draw frame
+	.List_IfDrawLinePerfix = false,				 // Whether to draw line prefix
+	.List_StartPointX = 4,                        // List start X coordinate
+	.List_StartPointY = 2,                        // List start Y coordinate
 };
 
+/** @brief Motor direction selection menu page, reached from PWM Control. */
 MenuPage MotorDirectionMenuPage = {
 	// Common properties, required
 	.General_MenuType = MENU_TYPE_LIST,  		// List menu type
@@ -673,6 +718,7 @@ MenuPage MotorDirectionMenuPage = {
 	.List_StartPointY = 2,                      // List start Y coordinate
 };
 
+/** @brief Motor direction selection menu page, reached from PID Speed Control. */
 MenuPage PIDDirectionMenuPage = {
 	// Common properties, required
 	.General_MenuType = MENU_TYPE_LIST,  		// List menu type
