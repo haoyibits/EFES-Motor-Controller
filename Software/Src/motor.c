@@ -14,6 +14,7 @@
 #include "bsp.h"
 #include "uart.h"
 #include "systick.h"
+#include "fpga_protocol.h"
 #include "SEGGER_RTT.h"
 #include <string.h>
 /* External motor encoder handle - defined in event.c */
@@ -592,32 +593,50 @@ void motor_protection_init(void)
 /**
  * @brief Send motor parameters to FPGA via UART
  * 
- * @details Transmits PWM frequency, duty cycle, and direction to FPGA
- *          using structured communication packet.
+ * @details Transmits PWM frequency and duty cycle to the FPGA using the
+ *          versioned integer wire protocol. Direction remains on STM32 GPIO.
  */
+static DriverStatus motor_send_fpga_packet(float frequency,
+                                           float duty_cycle,
+                                           uint8_t enable)
+{
+    static uint8_t sequence = 0U;
+    uint8_t frame[FPGA_PROTOCOL_PWM_FRAME_SIZE];
+
+    if ((frequency < (float)FPGA_PROTOCOL_MIN_FREQUENCY_HZ) ||
+        (frequency > (float)FPGA_PROTOCOL_MAX_FREQUENCY_HZ) ||
+        (duty_cycle < 0.0f) || (duty_cycle > 100.0f)) {
+        SEGGER_RTT_printf(0, "FPGA command rejected: invalid PWM parameters\r\n");
+        return DRIVER_STATUS_OUT_OF_RANGE;
+    }
+
+    const uint32_t frequency_hz = (uint32_t)(frequency + 0.5f);
+    const uint16_t duty_permille = (uint16_t)(duty_cycle * 10.0f + 0.5f);
+    const size_t frame_size = fpga_protocol_encode_pwm(
+        sequence, frequency_hz, duty_permille, enable, frame);
+
+    if (frame_size == 0U) {
+        SEGGER_RTT_printf(0, "FPGA command encoding failed\r\n");
+        return DRIVER_STATUS_IO_ERROR;
+    }
+
+    const DriverStatus status = uart_transmit(
+        &huart_fpga, frame, (uint16_t)frame_size, 1000U);
+
+    SEGGER_RTT_printf(0,
+                     "FPGA command %s: freq=%luHz, duty=%u.%u%%, seq=%u\r\n",
+                     (status == DRIVER_STATUS_OK) ? "sent" : "failed",
+                     (unsigned long)frequency_hz,
+                     (unsigned int)(duty_permille / 10U),
+                     (unsigned int)(duty_permille % 10U),
+                     (unsigned int)sequence);
+    ++sequence;
+    return status;
+}
+
 void motor_send_fpga_command(float frequency, float duty_cycle)
 {
-    FPGA_Command_Packet_t packet;
-    
-    /* Build packet */
-    packet.header[0] = FPGA_PACKET_HEADER_1;
-    packet.header[1] = FPGA_PACKET_HEADER_2;
-    packet.pwm_frequency = frequency;
-    packet.pwm_duty_cycle = duty_cycle;
-    
-    /* Calculate simple checksum */
-    packet.checksum = 0;
-    uint8_t *data = (uint8_t *)&packet;
-    for (size_t i = 0; i < sizeof(FPGA_Command_Packet_t) - 1; i++) {
-        packet.checksum ^= data[i];
-    }
-    
-    /* Send packet via UART */
-    (void)uart_transmit(&huart_fpga, (const uint8_t *)&packet,
-                        sizeof(FPGA_Command_Packet_t), 1000U);
-    
-    SEGGER_RTT_printf(0, "FPGA command sent: freq=%.1fHz, duty=%.1f\r\n",
-                     packet.pwm_frequency, packet.pwm_duty_cycle);
+    (void)motor_send_fpga_packet(frequency, duty_cycle, 1U);
 }
 
 /**
@@ -767,6 +786,7 @@ void motor_pwm_config(float frequency, float duty_cycle, uint8_t output_source)
             /* Motor disabled - stop PWM output */
             tim_disable(TIM3);
             gpio_write(MOTOR_ENABLE_PORT, MOTOR_ENABLE_PIN, 0);
+            (void)motor_send_fpga_packet(frequency, 0.0f, 0U);
             SEGGER_RTT_printf(0, "PWM output disabled\r\n");
             break;
             
@@ -774,6 +794,7 @@ void motor_pwm_config(float frequency, float duty_cycle, uint8_t output_source)
             /* STM32 PWM output */
             /* Disable motor first to prevent glitches during configuration */
             gpio_write(MOTOR_ENABLE_PORT, MOTOR_ENABLE_PIN, 0);
+            (void)motor_send_fpga_packet(frequency, 0.0f, 0U);
             
             /* Enable TIM3 clock */
             rcc_enable_tim_clock(TIM3);

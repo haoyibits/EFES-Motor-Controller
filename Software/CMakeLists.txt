@@ -32,6 +32,7 @@ set(cpu_PARAMS
 
 # Sources are explicit so unrelated examples or generated files cannot enter firmware builds.
 set(sources_SRCS
+        ${CMAKE_SOURCE_DIR}/Communication/Src/fpga_protocol.c
         ${CMAKE_SOURCE_DIR}/Application/Src/app_event_queue.c
         ${CMAKE_SOURCE_DIR}/Application/Src/motor_config_service.c
         ${CMAKE_SOURCE_DIR}/Application/Src/motor_state.c
@@ -65,6 +66,7 @@ set(sources_SRCS
 )
 # Include directories for all compilers
 set(include_DIRS
+        ${CMAKE_SOURCE_DIR}/Communication/Inc
         ${CMAKE_SOURCE_DIR}/Drivers/CMSIS/Include
         ${CMAKE_SOURCE_DIR}/Drivers/CMSIS/RTT/RTT
         ${CMAKE_SOURCE_DIR}/Drivers/CMSIS/RTT/Config

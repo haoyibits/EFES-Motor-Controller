@@ -52,17 +52,6 @@ typedef struct {
     uint8_t user_decision_retry;     // User decision: 1=retry, 0=cancel
 } Motor_Protection_State_t;
 
-/**
- * @brief UART communication packet for FPGA
- */
-typedef struct {
-    uint8_t header[2];               // Packet header: 0xAA, 0x55
-    float pwm_frequency;             // PWM frequency to send to FPGA
-    float pwm_duty_cycle;            // PWM duty cycle to send to FPGA
-    uint8_t motor_direction;         // Motor direction
-    uint8_t checksum;                // Simple checksum
-} FPGA_Command_Packet_t;
-
 typedef enum {
     MOTOR_NOTIFICATION_OVERCURRENT = 0,
     MOTOR_NOTIFICATION_RESTARTING,
@@ -83,10 +72,6 @@ void motor_set_notification_callback(Motor_Notification_Callback_t callback);
 /* Flash storage configuration */
 #define MOTOR_CONFIG_FLASH_ADDRESS    0x000000  // Store config at beginning of flash
 #define MOTOR_CONFIG_MAGIC_NUMBER     0xA5B6    // Magic number for data validation
-
-/* FPGA communication configuration */
-#define FPGA_PACKET_HEADER_1         0xAA      // First byte of packet header
-#define FPGA_PACKET_HEADER_2         0x55      // Second byte of packet header
 
 /**
  * @brief Initialize motor configuration system and load settings from SPI Flash

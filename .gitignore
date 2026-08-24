@@ -10,6 +10,10 @@
 /cmake-build-debug/
 /Software/build/
 /Software/release/
+/Zynq7020/build/
+.Xil/
+*.jou
+*.str
 
 # IDE 配置
 .idea/

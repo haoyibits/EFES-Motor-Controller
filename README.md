@@ -14,6 +14,7 @@ This is a comprehensive motor monitoring solution featuring real-time current se
 - **Current Detection**: ADC-DMA based real-time sampling
 - **User Interface**: 4-button input + OLED display (I2C)
 - **Communication**: UART interface for FPGA data exchange
+- **Zynq PL reference design**: SystemVerilog UART parser and PWM generator in [`Zynq7020/`](Zynq7020/)
 - **Debug Interface**: SEGGER RTT real-time terminal
 
 ## Core Features
