@@ -1,11 +1,13 @@
 /**
- * @file button.h
- * @author Haoyi Chen
- * @date 2025-08-14
- * @brief STM32F4 Button driver with optimized scanning
- *
- * @details This file contains optimized button functions for STM32F407 series
- * using shared systick timer for efficient scanning and shift register debouncing.
+ ******************************************************************************
+ * @file           : button.h
+ * @author         : Haoyi Chen
+ * @brief          : STM32F4 Button driver with optimized scanning
+ ******************************************************************************
+ * @details
+ * This file contains optimized button functions for STM32F407 series using
+ * shared systick timer for efficient scanning and shift register debouncing.
+ ******************************************************************************
  */
 
 #ifndef BUTTON_H
@@ -59,11 +61,11 @@ typedef struct {
  * @name Button Configuration Constants
  * @{
  */
-#define BUTTON_ACTIVE_LOW           0    /**< Button is active when GPIO is low */
-#define BUTTON_ACTIVE_HIGH          1    /**< Button is active when GPIO is high */
-#define BUTTON_SCAN_INTERVAL_MS     5    /**< Button scan interval in ms */
-#define BUTTON_DEBOUNCE_PATTERN     0x0F /**< Debounce pattern: 4 consecutive readings */
-#define BUTTON_MAX_BUTTONS          8    /**< Maximum buttons in manager */
+#define BUTTON_ACTIVE_LOW       0    /**< Button is active when GPIO is low */
+#define BUTTON_ACTIVE_HIGH      1    /**< Button is active when GPIO is high */
+#define BUTTON_SCAN_INTERVAL_MS 5    /**< Button scan interval in ms */
+#define BUTTON_DEBOUNCE_PATTERN 0x0F /**< Debounce pattern: 4 consecutive readings */
+#define BUTTON_MAX_BUTTONS      8    /**< Maximum buttons in manager */
 /** @} */
 
 /**
@@ -85,6 +87,15 @@ uint8_t button_init(Button_HandleTypeDef *handle, Button_InitTypeDef *init);
  */
 uint8_t button_manager_init(Button_Manager_t *manager, Button_HandleTypeDef **buttons, uint8_t count);
 
+/**
+ * @brief Configure a GPIO pin as a button input
+ *
+ * @param GPIOx Pointer to GPIO port
+ * @param pin Pin number (0-15)
+ * @param pullup_enable 1 to enable the internal pull-up, 0 for no pull
+ *
+ * @note GPIO clock must be enabled separately via RCC registers
+ */
 void button_gpio_init(GPIO_TypeDef *GPIOx, uint8_t pin, uint8_t pullup_enable);
 
 /**
@@ -110,9 +121,34 @@ uint8_t button_is_pressed(Button_HandleTypeDef *handle);
  */
 uint8_t button_pressed(Button_HandleTypeDef *handle);
 
-/* Internal helper functions */
+/**
+ * @name Internal Helper Functions
+ * @details Exposed so callers that manage their own scan loop (see
+ *          button_handler() in event.c) can drive the debounce filter
+ *          directly instead of going through button_check_optimized().
+ * @{
+ */
+
+/**
+ * @brief Read the raw (undebounced) active/inactive state of a button pin
+ *
+ * @param handle Pointer to button handle structure
+ * @return uint8_t 1 if the pin currently reads active, 0 if inactive
+ */
 uint8_t button_read_raw(Button_HandleTypeDef *handle);
+
+/**
+ * @brief Feed one raw reading into the shift-register debounce filter
+ *
+ * @param handle Pointer to button handle structure
+ * @param raw_reading Latest raw reading from button_read_raw() (0 or 1)
+ *
+ * @details Shifts raw_reading into debounce_shift_reg and updates
+ *          current_state/press_event once BUTTON_DEBOUNCE_PATTERN
+ *          consecutive identical readings have been observed.
+ */
 void button_debounce_shift_register(Button_HandleTypeDef *handle, uint8_t raw_reading);
+/** @} */
 
 
 #endif /* BUTTON_H */

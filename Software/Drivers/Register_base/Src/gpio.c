@@ -1,14 +1,16 @@
 /**
- * @file gpio.c
- * @author Haoyi Chen
- * @date 2025-08-03
- * @brief STM32F4 GPIO register-level driver
- *
- * @details This file provides basic GPIO initialization, read, write, and toggle functions
- * for STM32F407 series microcontrollers. All operations are performed at the
- * register level, without using HAL or LL libraries.
+ ******************************************************************************
+ * @file           : gpio.c
+ * @author         : Haoyi Chen
+ * @brief          : STM32F4 GPIO register-level driver
+ ******************************************************************************
+ * @details
+ * This file provides basic GPIO initialization, read, write, and toggle
+ * functions for STM32F407 series microcontrollers. All operations are
+ * performed at the register level, without using HAL or LL libraries.
  *
  * Created for personal learning and embedded systems experimentation.
+ ******************************************************************************
  */
 
 #include <stddef.h>
@@ -31,10 +33,10 @@
  * 
  * @note GPIO clock must be enabled separately via RCC_AHB1ENR
  */
-void gpio_init(GPIO_TypeDef *GPIOx, uint8_t pin, uint8_t mode, uint8_t otype, uint8_t speed, uint8_t pupd) {
+DriverStatus gpio_init(GPIO_TypeDef *GPIOx, uint8_t pin, uint8_t mode, uint8_t otype, uint8_t speed, uint8_t pupd) {
     if ((GPIOx == NULL) || (pin >= 16U) || (mode > 3U) ||
         (otype > 1U) || (speed > 3U) || (pupd > 2U)) {
-        return;
+        return DRIVER_STATUS_INVALID_ARGUMENT;
     }
     // Set mode
     GPIOx->MODER &= ~(0x3 << (pin * 2));
@@ -48,6 +50,7 @@ void gpio_init(GPIO_TypeDef *GPIOx, uint8_t pin, uint8_t mode, uint8_t otype, ui
     // Set pull-up/pull-down
     GPIOx->PUPDR &= ~(0x3 << (pin * 2));
     GPIOx->PUPDR |= (pupd << (pin * 2));
+    return DRIVER_STATUS_OK;
 }
 
 /**
@@ -60,13 +63,14 @@ void gpio_init(GPIO_TypeDef *GPIOx, uint8_t pin, uint8_t mode, uint8_t otype, ui
  * @param pin Pin number (0-15)
  * @param value Pin value (1=high, 0=low)
  */
-void gpio_write(GPIO_TypeDef *GPIOx, uint8_t pin, uint8_t value) {
-    if ((GPIOx == NULL) || (pin >= 16U)) return;
+DriverStatus gpio_write(GPIO_TypeDef *GPIOx, uint8_t pin, uint8_t value) {
+    if ((GPIOx == NULL) || (pin >= 16U)) return DRIVER_STATUS_INVALID_ARGUMENT;
     if (value) {
         GPIOx->BSRR = (1 << pin); // Set pin
     } else {
         GPIOx->BSRR = (1 << (pin + 16)); // Reset pin
     }
+    return DRIVER_STATUS_OK;
 }
 
 /**
@@ -91,12 +95,12 @@ uint8_t gpio_read(GPIO_TypeDef *GPIOx, uint8_t pin) {
  * @param GPIOx Pointer to GPIO port
  * @param pin Pin number (0-15)
  */
-void gpio_toggle(GPIO_TypeDef *GPIOx, uint8_t pin) {
-    if ((GPIOx == NULL) || (pin >= 16U)) return;
+DriverStatus gpio_toggle(GPIO_TypeDef *GPIOx, uint8_t pin) {
+    if ((GPIOx == NULL) || (pin >= 16U)) return DRIVER_STATUS_INVALID_ARGUMENT;
     if ((GPIOx->ODR & (1UL << pin)) != 0U) {
-        gpio_write(GPIOx, pin, 0);
+        return gpio_write(GPIOx, pin, 0);
     } else {
-        gpio_write(GPIOx, pin, 1);
+        return gpio_write(GPIOx, pin, 1);
     }
 }
 
@@ -113,8 +117,8 @@ void gpio_toggle(GPIO_TypeDef *GPIOx, uint8_t pin) {
  * @note Before calling this function, ensure GPIO clock is enabled and
  *       pin mode is set to GPIO_MODE_AF using gpio_init()
  */
-void gpio_set_af(GPIO_TypeDef *GPIOx, uint8_t pin, uint8_t alternate) {
-    if ((GPIOx == NULL) || (pin >= 16U) || (alternate > 15U)) return;
+DriverStatus gpio_set_af(GPIO_TypeDef *GPIOx, uint8_t pin, uint8_t alternate) {
+    if ((GPIOx == NULL) || (pin >= 16U) || (alternate > 15U)) return DRIVER_STATUS_INVALID_ARGUMENT;
     /* Configure alternate function mode */
     if (pin < 8) {
         /* Configure AFR[0] for pins 0-7 */
@@ -125,6 +129,7 @@ void gpio_set_af(GPIO_TypeDef *GPIOx, uint8_t pin, uint8_t alternate) {
         GPIOx->AFR[1] &= ~(0xF << ((pin - 8) * 4)); /* Clear the current AF */
         GPIOx->AFR[1] |= (alternate << ((pin - 8) * 4));
     }
+    return DRIVER_STATUS_OK;
 }
 
 /**
@@ -143,8 +148,8 @@ void gpio_set_af(GPIO_TypeDef *GPIOx, uint8_t pin, uint8_t alternate) {
  * 
  * @note SYSCFG clock must be enabled via RCC->APB2ENR |= RCC_APB2ENR_SYSCFGEN
  */
-void gpio_configure_interrupt(GPIO_TypeDef *GPIOx, uint8_t pin, uint8_t trigger_type, uint8_t priority) {
-    if ((GPIOx == NULL) || (pin >= 16U)) return;
+DriverStatus gpio_configure_interrupt(GPIO_TypeDef *GPIOx, uint8_t pin, uint8_t trigger_type, uint8_t priority) {
+    if ((GPIOx == NULL) || (pin >= 16U)) return DRIVER_STATUS_INVALID_ARGUMENT;
     /* Enable SYSCFG clock if not already enabled */
     RCC->APB2ENR |= RCC_APB2ENR_SYSCFGEN;
     
@@ -159,7 +164,7 @@ void gpio_configure_interrupt(GPIO_TypeDef *GPIOx, uint8_t pin, uint8_t trigger_
     else if (GPIOx == GPIOG) port_index = 6;
     else if (GPIOx == GPIOH) port_index = 7;
     else if (GPIOx == GPIOI) port_index = 8;
-    else return;
+    else return DRIVER_STATUS_INVALID_ARGUMENT;
     
     /* Configure EXTI line source */
     uint8_t reg_index = pin / 4;
@@ -201,6 +206,8 @@ void gpio_configure_interrupt(GPIO_TypeDef *GPIOx, uint8_t pin, uint8_t trigger_
     /* Set priority and enable the interrupt */
     NVIC_SetPriority(irq_num, priority);
     NVIC_EnableIRQ(irq_num);
+
+    return DRIVER_STATUS_OK;
 }
 
 /**
@@ -218,11 +225,14 @@ void gpio_configure_interrupt(GPIO_TypeDef *GPIOx, uint8_t pin, uint8_t trigger_
  * 
  * @note This is a convenience function that combines input configuration and interrupt setup
  */
-void gpio_init_input_with_interrupt(GPIO_TypeDef *GPIOx, uint8_t pin, uint8_t pupd, 
+DriverStatus gpio_init_input_with_interrupt(GPIO_TypeDef *GPIOx, uint8_t pin, uint8_t pupd,
                                    uint8_t trigger_type, uint8_t priority) {
     /* First configure the GPIO pin as input with specified pull-up/pull-down */
-    gpio_init(GPIOx, pin, GPIO_MODE_INPUT, 0, 0, pupd);
-    
+    DriverStatus status = gpio_init(GPIOx, pin, GPIO_MODE_INPUT, 0, 0, pupd);
+    if (status != DRIVER_STATUS_OK) {
+        return status;
+    }
+
     /* Then configure the interrupt */
-    gpio_configure_interrupt(GPIOx, pin, trigger_type, priority);
+    return gpio_configure_interrupt(GPIOx, pin, trigger_type, priority);
 }

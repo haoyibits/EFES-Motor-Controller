@@ -2,7 +2,6 @@
  ******************************************************************************
  * @file           : systick.h
  * @author         : Haoyi Chen
- * @date           : 2025-08-10
  * @brief          : SysTick timer functions for timing and delay operations
  ******************************************************************************
  * @details

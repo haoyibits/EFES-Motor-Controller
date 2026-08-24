@@ -33,6 +33,21 @@ typedef enum {
 extern Motor_UI_Model_t motor_ui_model;
 
 void motor_ui_update_from_config(void);
+
+/**
+ * @brief Notify the UI layer that motor protection tripped on overcurrent.
+ * @note This is the only place outside `Drivers/OLED_UI_Core` allowed to
+ *       know which popup a protection event maps to; callers (e.g. the
+ *       application event dispatcher) never include OLED UI headers.
+ */
+void motor_ui_notify_overcurrent_fault(void);
+
+/** @brief Notify the UI layer that the motor is auto-restarting. */
+void motor_ui_notify_restarting(void);
+
+/** @brief Notify the UI layer that the maximum restart attempts was reached. */
+void motor_ui_notify_max_restarts_reached(void);
+
 void motor_ui_begin_edit(Motor_UI_Field_t field);
 bool motor_ui_confirm_edit(void);
 void motor_ui_cancel_edit(void);

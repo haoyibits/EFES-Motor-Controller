@@ -9,6 +9,7 @@
 
 #include "motor.h"
 #include "motor_config_service.h"
+#include "OLED_UI_MenuData.h"
 
 #include <stddef.h>
 
@@ -26,6 +27,21 @@ void motor_ui_update_from_config(void)
     motor_ui_model.max_restart_attempts = motor_config.max_restart_attempts;
     motor_ui_model.overcurrent_protection = motor_config.overcurrent_protection != 0U;
     motor_ui_model.auto_restart = motor_config.auto_restart_enable != 0U;
+}
+
+void motor_ui_notify_overcurrent_fault(void)
+{
+    ShowOvercurrentFaultPopup();
+}
+
+void motor_ui_notify_restarting(void)
+{
+    ShowMotorRestartPopup();
+}
+
+void motor_ui_notify_max_restarts_reached(void)
+{
+    ShowMaxAttemptsReachedPopup();
 }
 
 void motor_ui_begin_edit(Motor_UI_Field_t field)

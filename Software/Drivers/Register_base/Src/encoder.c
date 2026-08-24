@@ -1,11 +1,13 @@
 /**
- * @file encoder.c
- * @author Haoyi Chen
- * @date 2025-08-17
- * @brief Hardware encoder driver - using STM32 hardware encoder mode
- *
- * @details This implementation uses the STM32 timer's hardware encoder mode
- * for quadrature decoding, which is more efficient than input capture
+ ******************************************************************************
+ * @file           : encoder.c
+ * @author         : Haoyi Chen
+ * @brief          : Hardware encoder driver - using STM32 hardware encoder mode
+ ******************************************************************************
+ * @details
+ * This implementation uses the STM32 timer's hardware encoder mode for
+ * quadrature decoding, which is more efficient than input capture.
+ ******************************************************************************
  */
 
 #include <stddef.h>

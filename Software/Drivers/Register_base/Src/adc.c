@@ -1,14 +1,17 @@
 /**
- * @file adc.c
- * @author Haoyi Chen
- * @date 2025-08-08
- * @brief STM32F4 ADC register-level driver
- *
- * @details This file provides basic ADC initialization, configuration and data acquisition
- * functions for STM32F407 series microcontrollers. All operations are performed at the 
- * register level, without using HAL or LL libraries.
+ ******************************************************************************
+ * @file           : adc.c
+ * @author         : Haoyi Chen
+ * @brief          : STM32F4 ADC register-level driver
+ ******************************************************************************
+ * @details
+ * This file provides basic ADC initialization, configuration and data
+ * acquisition functions for STM32F407 series microcontrollers. All
+ * operations are performed at the register level, without using HAL or LL
+ * libraries.
  *
  * Created for personal learning and embedded systems experimentation.
+ ******************************************************************************
  */
 
 #include <stddef.h>
@@ -68,7 +71,7 @@ DriverStatus adc_init(ADC_TypeDef *ADCx, const ADC_InitTypeDef *init) {
         --timeout;
     }
     
-    /* 完全重置寄存器，然后重新配置 */
+    /* Fully reset the registers, then reconfigure them */
     ADCx->CR1 = 0;
     ADCx->CR2 = 0;
     ADCx->SQR1 = 0U;
@@ -274,6 +277,6 @@ void adc_disable_temp_vref(void) {
  * @note GPIO clock must be enabled separately via RCC registers
  */
 void adc_gpio_init(GPIO_TypeDef *GPIOx, uint8_t pin) {
-    /* Configure GPIO pin as analog mode (mode = 3) */
-    gpio_init(GPIOx, pin, 0x03, 0, 0, 0);
+    /* Configure GPIO pin as analog mode */
+    gpio_init(GPIOx, pin, GPIO_MODE_ANALOG, 0, 0, 0);
 }

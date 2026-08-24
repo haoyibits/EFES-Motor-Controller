@@ -1,6 +1,8 @@
 /**
- * @file uart.c
- * @brief STM32F4 register-level UART driver implementation.
+ ******************************************************************************
+ * @file           : uart.c
+ * @brief          : STM32F4 register-level UART driver implementation
+ ******************************************************************************
  */
 
 #include <stddef.h>
@@ -8,7 +10,7 @@
 #include "systick.h"
 #include "uart.h"
 
-#define UART_ERROR_FLAGS (USART_SR_ORE | USART_SR_NE | USART_SR_FE | USART_SR_PE)
+#define UART_ERROR_FLAGS        (USART_SR_ORE | USART_SR_NE | USART_SR_FE | USART_SR_PE)
 #define UART_CR1_INTERRUPT_MASK (USART_CR1_TXEIE | USART_CR1_TCIE | \
                                  USART_CR1_RXNEIE | USART_CR1_IDLEIE | \
                                  USART_CR1_PEIE)
@@ -37,6 +39,8 @@ static DriverStatus uart_gpio_init(const UART_PinConfig *pins)
     return DRIVER_STATUS_OK;
 }
 
+/* Error flags (ORE/NE/FE/PE) are cleared by reading SR then DR, per the
+ * reference manual's clear sequence; the values themselves are unused. */
 static void uart_clear_errors(USART_TypeDef *instance)
 {
     volatile uint32_t clear = instance->SR;
@@ -44,6 +48,9 @@ static void uart_clear_errors(USART_TypeDef *instance)
     (void)clear;
 }
 
+/* Wait for a status flag using the millisecond systick as the primary
+ * timeout source, with a hard iteration cap (UART_FALLBACK_SPIN_LIMIT) as
+ * a fallback in case systick isn't running yet. */
 static DriverStatus uart_wait_flag(UART_HandleTypeDef *huart, uint32_t flag,
                                    uint32_t timeout_ms)
 {
@@ -91,9 +98,11 @@ DriverStatus uart_init(UART_HandleTypeDef *huart, const UART_PinConfig *pins)
         return status;
     }
 
+    /* USART1/USART6 hang off APB2, the rest off APB1 */
     uint32_t pclk = ((huart->Instance == USART1) ||
                      (huart->Instance == USART6)) ?
                     rcc_get_pclk2_freq() : rcc_get_pclk1_freq();
+    /* BRR = pclk / baud, rounded to nearest rather than truncated */
     uint32_t brr = (pclk + (huart->Init.BaudRate / 2U)) /
                    huart->Init.BaudRate;
     if ((brr == 0U) || (brr > 0xFFFFU)) {
@@ -118,6 +127,9 @@ DriverStatus uart_transmit(UART_HandleTypeDef *huart, const uint8_t *data,
         (data == NULL) || (size == 0U) || (timeout_ms == 0U)) {
         return DRIVER_STATUS_INVALID_ARGUMENT;
     }
+    /* TxBusy is only ever set/cleared here, so this is safe as long as
+     * uart_transmit() is never called re-entrantly (e.g. from an ISR while
+     * the main loop is also mid-transmit) on the same handle. */
     if (huart->TxBusy != 0U) {
         return DRIVER_STATUS_BUSY;
     }

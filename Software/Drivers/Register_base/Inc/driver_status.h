@@ -1,6 +1,8 @@
 /**
- * @file driver_status.h
- * @brief Common status codes for register-level drivers.
+ ******************************************************************************
+ * @file           : driver_status.h
+ * @brief          : Common status codes for register-level drivers
+ ******************************************************************************
  */
 
 #ifndef DRIVER_STATUS_H

@@ -16,8 +16,8 @@
 #include "bsp.h"
 #include "motor.h"
 #include "app_event_queue.h"
+#include "motor_ui_model.h"
 #include "SEGGER_RTT.h"
-#include "../Drivers/OLED_UI_Core/OLED_UI/OLED_UI_MenuData.h"
 
 /* Global timer variables for periodic scanning */
 SysTick_Timer_t encoder_timer;      // Timer for encoder position/speed monitoring
@@ -331,13 +331,13 @@ void scan_check(void)
                 oled_handler();
                 break;
             case APP_EVENT_MOTOR_OVERCURRENT:
-                ShowOvercurrentFaultPopup();
+                motor_ui_notify_overcurrent_fault();
                 break;
             case APP_EVENT_MOTOR_RESTARTING:
-                ShowMotorRestartPopup();
+                motor_ui_notify_restarting();
                 break;
             case APP_EVENT_MOTOR_MAX_RESTARTS:
-                ShowMaxAttemptsReachedPopup();
+                motor_ui_notify_max_restarts_reached();
                 break;
             case APP_EVENT_NONE:
             default:

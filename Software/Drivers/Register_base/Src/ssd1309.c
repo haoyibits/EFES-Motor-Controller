@@ -1,11 +1,13 @@
 /**
- * @file ssd1309.c
- * @author Haoyi Chen
- * @date 2025-08-18
- * @brief Implementation of SSD1309 OLED display driver
- *
- * @details This file contains the implementation of SSD1309 OLED display functions
+ ******************************************************************************
+ * @file           : ssd1309.c
+ * @author         : Haoyi Chen
+ * @brief          : Implementation of SSD1309 OLED display driver
+ ******************************************************************************
+ * @details
+ * This file contains the implementation of SSD1309 OLED display functions
  * built on top of the generic I2C driver.
+ ******************************************************************************
  */
 
 #include <stddef.h>
@@ -18,77 +20,101 @@
  * @brief Initialize SSD1309 OLED display
  * 
  * @param init SSD1309 initialization parameters
- * @return uint8_t 0=success, 1=failure
+ * @return DriverStatus DRIVER_STATUS_OK on success, otherwise an error code
  */
 DriverStatus ssd1309_init(SSD1309_InitTypeDef *init) {
     if ((init == NULL) || (init->I2Cx == NULL)) {
         return DRIVER_STATUS_INVALID_ARGUMENT;
     }
+
+    DriverStatus status;
+
     /* Check if device is ready */
-    if (ssd1309_is_ready(init, 3) != 0) {
-        return 1; // Device not ready
-    }
-    
+    status = ssd1309_is_ready(init, 3);
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Display OFF */
-    if (ssd1309_send_command(init, SSD1309_DISPLAYOFF) != 0) return 1;
-    
+    status = ssd1309_send_command(init, SSD1309_DISPLAYOFF);
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Set display clock divide ratio */
-    if (ssd1309_send_command(init, SSD1309_SETDISPLAYCLOCKDIV) != 0) return 1;
-    if (ssd1309_send_command(init, 0x80) != 0) return 1; // Default divide ratio
-    
+    status = ssd1309_send_command(init, SSD1309_SETDISPLAYCLOCKDIV);
+    if (status != DRIVER_STATUS_OK) return status;
+    status = ssd1309_send_command(init, 0x80); // Default divide ratio
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Set multiplex ratio */
-    if (ssd1309_send_command(init, SSD1309_SETMULTIPLEX) != 0) return 1;
-    if (ssd1309_send_command(init, SSD1309_HEIGHT - 1) != 0) return 1; // 64-1 = 63
-    
+    status = ssd1309_send_command(init, SSD1309_SETMULTIPLEX);
+    if (status != DRIVER_STATUS_OK) return status;
+    status = ssd1309_send_command(init, SSD1309_HEIGHT - 1); // 64-1 = 63
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Set display offset */
-    if (ssd1309_send_command(init, SSD1309_SETDISPLAYOFFSET) != 0) return 1;
-    if (ssd1309_send_command(init, 0x00) != 0) return 1; // No offset
-    
+    status = ssd1309_send_command(init, SSD1309_SETDISPLAYOFFSET);
+    if (status != DRIVER_STATUS_OK) return status;
+    status = ssd1309_send_command(init, 0x00); // No offset
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Set start line address */
-    if (ssd1309_send_command(init, SSD1309_SETSTARTLINE | 0x00) != 0) return 1;
-    
+    status = ssd1309_send_command(init, SSD1309_SETSTARTLINE | 0x00);
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Enable charge pump */
-    if (ssd1309_send_command(init, SSD1309_CHARGEPUMP) != 0) return 1;
-    if (ssd1309_send_command(init, 0x14) != 0) return 1; // Enable
-    
+    status = ssd1309_send_command(init, SSD1309_CHARGEPUMP);
+    if (status != DRIVER_STATUS_OK) return status;
+    status = ssd1309_send_command(init, 0x14); // Enable
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Set memory addressing mode */
-    if (ssd1309_send_command(init, SSD1309_MEMORYMODE) != 0) return 1;
-    if (ssd1309_send_command(init, 0x00) != 0) return 1; // Horizontal addressing mode
-    
+    status = ssd1309_send_command(init, SSD1309_MEMORYMODE);
+    if (status != DRIVER_STATUS_OK) return status;
+    status = ssd1309_send_command(init, 0x00); // Horizontal addressing mode
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Set segment re-map */
-    if (ssd1309_send_command(init, SSD1309_SEGREMAP | 0x01) != 0) return 1; // Column address 127 mapped to SEG0
-    
+    status = ssd1309_send_command(init, SSD1309_SEGREMAP | 0x01); // Column address 127 mapped to SEG0
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Set COM output scan direction */
-    if (ssd1309_send_command(init, SSD1309_COMSCANDEC) != 0) return 1; // Scan from COM[N] to COM0
-    
+    status = ssd1309_send_command(init, SSD1309_COMSCANDEC); // Scan from COM[N] to COM0
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Set COM pins hardware configuration */
-    if (ssd1309_send_command(init, SSD1309_SETCOMPINS) != 0) return 1;
-    if (ssd1309_send_command(init, 0x12) != 0) return 1; // Alternative COM pin config, disable left/right remap
-    
+    status = ssd1309_send_command(init, SSD1309_SETCOMPINS);
+    if (status != DRIVER_STATUS_OK) return status;
+    status = ssd1309_send_command(init, 0x12); // Alternative COM pin config, disable left/right remap
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Set contrast */
-    if (ssd1309_set_contrast(init, init->Contrast) != 0) return 1;
-    
+    status = ssd1309_set_contrast(init, init->Contrast);
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Set pre-charge period */
-    if (ssd1309_send_command(init, SSD1309_SETPRECHARGE) != 0) return 1;
-    if (ssd1309_send_command(init, 0xF1) != 0) return 1; // Phase 1: 1 DCLK, Phase 2: 15 DCLK
-    
+    status = ssd1309_send_command(init, SSD1309_SETPRECHARGE);
+    if (status != DRIVER_STATUS_OK) return status;
+    status = ssd1309_send_command(init, 0xF1); // Phase 1: 1 DCLK, Phase 2: 15 DCLK
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Set VCOM deselect level */
-    if (ssd1309_send_command(init, SSD1309_SETVCOMDETECT) != 0) return 1;
-    if (ssd1309_send_command(init, 0x40) != 0) return 1; // 0.77*VCC
-    
+    status = ssd1309_send_command(init, SSD1309_SETVCOMDETECT);
+    if (status != DRIVER_STATUS_OK) return status;
+    status = ssd1309_send_command(init, 0x40); // 0.77*VCC
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Display entire RAM contents */
-    if (ssd1309_send_command(init, SSD1309_DISPLAYALLON_RESUME) != 0) return 1;
-    
+    status = ssd1309_send_command(init, SSD1309_DISPLAYALLON_RESUME);
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Set normal/inverted display */
-    if (ssd1309_invert_display(init, init->InvertDisplay) != 0) return 1;
-    
+    status = ssd1309_invert_display(init, init->InvertDisplay);
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Clear display */
-    if (ssd1309_clear_display(init) != 0) return 1;
-    
+    status = ssd1309_clear_display(init);
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Display ON */
-    if (ssd1309_send_command(init, SSD1309_DISPLAYON) != 0) return 1;
-    
-    return 0; // Success
+    return ssd1309_send_command(init, SSD1309_DISPLAYON);
 }
 
 /**
@@ -96,7 +122,7 @@ DriverStatus ssd1309_init(SSD1309_InitTypeDef *init) {
  * 
  * @param init SSD1309 configuration
  * @param cmd Command to send
- * @return uint8_t 0=success, 1=failure
+ * @return DriverStatus DRIVER_STATUS_OK on success, otherwise an error code
  */
 DriverStatus ssd1309_send_command(SSD1309_InitTypeDef *init, uint8_t cmd) {
     if ((init == NULL) || (init->I2Cx == NULL)) {
@@ -116,7 +142,7 @@ DriverStatus ssd1309_send_command(SSD1309_InitTypeDef *init, uint8_t cmd) {
  * @param init SSD1309 configuration
  * @param data Data buffer pointer
  * @param size Data size
- * @return uint8_t 0=success, 1=failure
+ * @return DriverStatus DRIVER_STATUS_OK on success, otherwise an error code
  */
 DriverStatus ssd1309_send_data(SSD1309_InitTypeDef *init,
                                const uint8_t *data, uint16_t size) {
@@ -142,33 +168,42 @@ DriverStatus ssd1309_send_data(SSD1309_InitTypeDef *init,
  * @brief Clear entire display
  * 
  * @param init SSD1309 configuration
- * @return uint8_t 0=success, 1=failure
+ * @return DriverStatus DRIVER_STATUS_OK on success, otherwise an error code
  */
 DriverStatus ssd1309_clear_display(SSD1309_InitTypeDef *init) {
+    DriverStatus status;
+
     /* Set column address range */
-    if (ssd1309_send_command(init, SSD1309_COLUMNADDR) != 0) return 1;
-    if (ssd1309_send_command(init, 0) != 0) return 1;     // Start column
-    if (ssd1309_send_command(init, SSD1309_WIDTH - 1) != 0) return 1; // End column
-    
+    status = ssd1309_send_command(init, SSD1309_COLUMNADDR);
+    if (status != DRIVER_STATUS_OK) return status;
+    status = ssd1309_send_command(init, 0);     // Start column
+    if (status != DRIVER_STATUS_OK) return status;
+    status = ssd1309_send_command(init, SSD1309_WIDTH - 1); // End column
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Set page address range */
-    if (ssd1309_send_command(init, SSD1309_PAGEADDR) != 0) return 1;
-    if (ssd1309_send_command(init, 0) != 0) return 1;     // Start page
-    if (ssd1309_send_command(init, SSD1309_PAGES - 1) != 0) return 1; // End page
-    
+    status = ssd1309_send_command(init, SSD1309_PAGEADDR);
+    if (status != DRIVER_STATUS_OK) return status;
+    status = ssd1309_send_command(init, 0);     // Start page
+    if (status != DRIVER_STATUS_OK) return status;
+    status = ssd1309_send_command(init, SSD1309_PAGES - 1); // End page
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Clear display data in chunks to avoid large stack allocation */
     uint8_t clear_data[64]; // Clear 64 bytes at a time
     for (uint16_t i = 0; i < 64; i++) {
         clear_data[i] = 0x00;
     }
-    
+
     /* Send clear data (128*64/8 = 1024 bytes total) */
     for (uint16_t chunk = 0; chunk < (SSD1309_WIDTH * SSD1309_HEIGHT / 8) / 64; chunk++) {
-        if (ssd1309_send_data(init, clear_data, 64) != 0) {
-            return 1;
+        status = ssd1309_send_data(init, clear_data, 64);
+        if (status != DRIVER_STATUS_OK) {
+            return status;
         }
     }
-    
-    return 0; // Success
+
+    return DRIVER_STATUS_OK;
 }
 
 /**
@@ -176,16 +211,18 @@ DriverStatus ssd1309_clear_display(SSD1309_InitTypeDef *init) {
  * 
  * @param init SSD1309 configuration
  * @param contrast Contrast value (0-255)
- * @return uint8_t 0=success, 1=failure
+ * @return DriverStatus DRIVER_STATUS_OK on success, otherwise an error code
  */
 DriverStatus ssd1309_set_contrast(SSD1309_InitTypeDef *init, uint8_t contrast) {
-    if (ssd1309_send_command(init, SSD1309_SETCONTRAST) != 0) return 1;
-    if (ssd1309_send_command(init, contrast) != 0) return 1;
-    
+    DriverStatus status = ssd1309_send_command(init, SSD1309_SETCONTRAST);
+    if (status != DRIVER_STATUS_OK) return status;
+    status = ssd1309_send_command(init, contrast);
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Update stored contrast value */
     init->Contrast = contrast;
-    
-    return 0; // Success
+
+    return DRIVER_STATUS_OK;
 }
 
 /**
@@ -193,7 +230,7 @@ DriverStatus ssd1309_set_contrast(SSD1309_InitTypeDef *init, uint8_t contrast) {
  * 
  * @param init SSD1309 configuration
  * @param state Display state (0=off, 1=on)
- * @return uint8_t 0=success, 1=failure
+ * @return DriverStatus DRIVER_STATUS_OK on success, otherwise an error code
  */
 DriverStatus ssd1309_display_on_off(SSD1309_InitTypeDef *init, uint8_t state) {
     if (state) {
@@ -208,7 +245,7 @@ DriverStatus ssd1309_display_on_off(SSD1309_InitTypeDef *init, uint8_t state) {
  * 
  * @param init SSD1309 configuration
  * @param invert Invert state (0=normal, 1=inverted)
- * @return uint8_t 0=success, 1=failure
+ * @return DriverStatus DRIVER_STATUS_OK on success, otherwise an error code
  */
 DriverStatus ssd1309_invert_display(SSD1309_InitTypeDef *init, uint8_t invert) {
     DriverStatus result;
@@ -233,25 +270,33 @@ DriverStatus ssd1309_invert_display(SSD1309_InitTypeDef *init, uint8_t invert) {
  * @param init SSD1309 configuration
  * @param column Column position (0-127)
  * @param page Page position (0-7)
- * @return uint8_t 0=success, 1=failure
+ * @return DriverStatus DRIVER_STATUS_OK on success, otherwise an error code
  */
 DriverStatus ssd1309_set_cursor(SSD1309_InitTypeDef *init, uint8_t column, uint8_t page) {
+    DriverStatus status;
+
     /* Check bounds */
     if (column >= SSD1309_WIDTH || page >= SSD1309_PAGES) {
-        return 1;
+        return DRIVER_STATUS_OUT_OF_RANGE;
     }
-    
+
     /* Set column address */
-    if (ssd1309_send_command(init, SSD1309_COLUMNADDR) != 0) return 1;
-    if (ssd1309_send_command(init, column) != 0) return 1;       // Start column
-    if (ssd1309_send_command(init, SSD1309_WIDTH - 1) != 0) return 1; // End column
-    
+    status = ssd1309_send_command(init, SSD1309_COLUMNADDR);
+    if (status != DRIVER_STATUS_OK) return status;
+    status = ssd1309_send_command(init, column);       // Start column
+    if (status != DRIVER_STATUS_OK) return status;
+    status = ssd1309_send_command(init, SSD1309_WIDTH - 1); // End column
+    if (status != DRIVER_STATUS_OK) return status;
+
     /* Set page address */
-    if (ssd1309_send_command(init, SSD1309_PAGEADDR) != 0) return 1;
-    if (ssd1309_send_command(init, page) != 0) return 1;         // Start page
-    if (ssd1309_send_command(init, SSD1309_PAGES - 1) != 0) return 1; // End page
-    
-    return 0; // Success
+    status = ssd1309_send_command(init, SSD1309_PAGEADDR);
+    if (status != DRIVER_STATUS_OK) return status;
+    status = ssd1309_send_command(init, page);         // Start page
+    if (status != DRIVER_STATUS_OK) return status;
+    status = ssd1309_send_command(init, SSD1309_PAGES - 1); // End page
+    if (status != DRIVER_STATUS_OK) return status;
+
+    return DRIVER_STATUS_OK;
 }
 
 /**
@@ -259,7 +304,7 @@ DriverStatus ssd1309_set_cursor(SSD1309_InitTypeDef *init, uint8_t column, uint8
  * 
  * @param init SSD1309 configuration
  * @param trials Number of attempts
- * @return uint8_t 0=ready, 1=not ready
+ * @return DriverStatus DRIVER_STATUS_OK if the device responds, otherwise an error code
  */
 DriverStatus ssd1309_is_ready(SSD1309_InitTypeDef *init, uint8_t trials) {
     if ((init == NULL) || (init->I2Cx == NULL)) {

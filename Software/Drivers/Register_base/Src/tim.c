@@ -1,15 +1,20 @@
 /**
- * @file tim.c
- * @author Haoyi Chen
- * @date 2025-08-03
- * @brief STM32F4 Timer register-level driver
- *
- * @details This file provides basic timer initialization, PWM generation and interrupt
- * handling functions for STM32F407 series microcontrollers. All operations are
- * performed at the register level, without using HAL or LL libraries.
+ ******************************************************************************
+ * @file           : tim.c
+ * @author         : Haoyi Chen
+ * @brief          : STM32F4 Timer register-level driver
+ ******************************************************************************
+ * @details
+ * This file provides basic timer initialization, PWM generation and
+ * interrupt handling functions for STM32F407 series microcontrollers. All
+ * operations are performed at the register level, without using HAL or LL
+ * libraries.
  *
  * Created for personal learning and embedded systems experimentation.
+ ******************************************************************************
  */
+
+#include <stddef.h>
 
 #include "tim.h"
 
@@ -25,7 +30,11 @@
  * 
  * @note Timer clock must be enabled separately via RCC registers before calling this function
  */
-void tim_init(TIM_TypeDef *TIMx, TIM_InitTypeDef *init) {
+DriverStatus tim_init(TIM_TypeDef *TIMx, TIM_InitTypeDef *init) {
+    if ((TIMx == NULL) || (init == NULL)) {
+        return DRIVER_STATUS_INVALID_ARGUMENT;
+    }
+
     /* Set the prescaler value */
     TIMx->PSC = init->Prescaler;
     
@@ -47,6 +56,8 @@ void tim_init(TIM_TypeDef *TIMx, TIM_InitTypeDef *init) {
     
     /* Generate an update event to reload the Prescaler and the ARR */
     TIMx->EGR = TIM_EGR_UG;
+
+    return DRIVER_STATUS_OK;
 }
 
 /**
@@ -60,10 +71,14 @@ void tim_init(TIM_TypeDef *TIMx, TIM_InitTypeDef *init) {
  * 
  * @note GPIO pins must be separately configured in alternate function mode
  */
-void tim_pwm_config(TIM_TypeDef *TIMx, TIM_PWM_ConfigTypeDef *config) {
+DriverStatus tim_pwm_config(TIM_TypeDef *TIMx, TIM_PWM_ConfigTypeDef *config) {
+    if ((TIMx == NULL) || (config == NULL)) {
+        return DRIVER_STATUS_INVALID_ARGUMENT;
+    }
+
     uint32_t channel = config->Channel;
     uint32_t ccer_offset;
-    
+
     /* Set the capture compare register value */
     switch (channel) {
         case TIM_CHANNEL_1:
@@ -83,8 +98,7 @@ void tim_pwm_config(TIM_TypeDef *TIMx, TIM_PWM_ConfigTypeDef *config) {
             ccer_offset = 12;
             break;
         default:
-            // Invalid channel, do nothing
-            return;
+            return DRIVER_STATUS_INVALID_ARGUMENT;
     }
     
     /* Configure the OCx mode */
@@ -115,6 +129,8 @@ void tim_pwm_config(TIM_TypeDef *TIMx, TIM_PWM_ConfigTypeDef *config) {
     if (TIMx == TIM1 || TIMx == TIM8) {
         TIMx->BDTR |= TIM_BDTR_MOE;  // Required for advanced timers to output signal
     }
+
+    return DRIVER_STATUS_OK;
 }
 
 /**

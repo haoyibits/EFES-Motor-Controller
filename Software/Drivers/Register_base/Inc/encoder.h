@@ -1,11 +1,14 @@
 /**
- * @file encoder.h
- * @author Haoyi Chen
- * @date 2025-08-17
- * @brief STM32F4 Hardware Encoder interface driver header
- *
- * @details This file contains encoder function declarations, structures, and macro definitions
- * for STM32F407 series microcontrollers using timer hardware encoder mode.
+ ******************************************************************************
+ * @file           : encoder.h
+ * @author         : Haoyi Chen
+ * @brief          : STM32F4 Hardware Encoder interface driver header
+ ******************************************************************************
+ * @details
+ * This file contains encoder function declarations, structures, and macro
+ * definitions for STM32F407 series microcontrollers using timer hardware
+ * encoder mode.
+ ******************************************************************************
  */
 
 #ifndef ENCODER_H
@@ -46,8 +49,8 @@ typedef struct {
  * @name Encoder Input Polarity
  * @{
  */
-#define ENCODER_IC_POLARITY_RISING     0x00  /**< Rising edge polarity */
-#define ENCODER_IC_POLARITY_FALLING    0x02  /**< Falling edge polarity */
+#define ENCODER_IC_POLARITY_RISING  0x00 /**< Rising edge polarity */
+#define ENCODER_IC_POLARITY_FALLING 0x02 /**< Falling edge polarity */
 /** @} */
 
 

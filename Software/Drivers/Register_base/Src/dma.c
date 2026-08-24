@@ -1,6 +1,8 @@
 /**
- * @file dma.c
- * @brief STM32F4 DMA register-level driver.
+ ******************************************************************************
+ * @file           : dma.c
+ * @brief          : STM32F4 DMA register-level driver
+ ******************************************************************************
  */
 
 #include <stddef.h>
@@ -10,6 +12,12 @@
 
 #define DMA_STREAM_FLAG_MASK 0x3DU
 
+/* Per DMA_TypeDef, the stream register blocks start right after the
+ * LISR/HISR/LIFCR/HIFCR status/clear registers, and each stream occupies
+ * sizeof(DMA_Stream_TypeDef) bytes. See RM0090 Section 10.5. */
+#define DMA_STREAM0_OFFSET 0x10U
+#define DMA_STREAM_STRIDE  0x18U
+
 static uint8_t dma_valid(DMA_TypeDef *dma, uint32_t stream)
 {
     return (((dma == DMA1) || (dma == DMA2)) && (stream < 8U)) ? 1U : 0U;
@@ -17,7 +25,8 @@ static uint8_t dma_valid(DMA_TypeDef *dma, uint32_t stream)
 
 static DMA_Stream_TypeDef *dma_get_stream(DMA_TypeDef *dma, uint32_t stream)
 {
-    return (DMA_Stream_TypeDef *)((uintptr_t)dma + 0x10U + (0x18U * stream));
+    return (DMA_Stream_TypeDef *)((uintptr_t)dma + DMA_STREAM0_OFFSET +
+                                   (DMA_STREAM_STRIDE * stream));
 }
 
 static uint32_t dma_flag_shift(uint32_t stream)
@@ -204,12 +213,6 @@ void dma_clear_ht_flag(DMA_TypeDef *dma, uint32_t stream)
 void dma_clear_te_flag(DMA_TypeDef *dma, uint32_t stream)
 {
     dma_clear_flag(dma, stream, 3U);
-}
-
-void dma_enable_clock(DMA_TypeDef *dma)
-{
-    if (dma == DMA1) RCC->AHB1ENR |= RCC_AHB1ENR_DMA1EN;
-    else if (dma == DMA2) RCC->AHB1ENR |= RCC_AHB1ENR_DMA2EN;
 }
 
 uint16_t dma_get_counter(DMA_TypeDef *dma, uint32_t stream)

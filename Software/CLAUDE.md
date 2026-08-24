@@ -76,30 +76,53 @@ Build outputs:
 
 ### File Organization
 
-```
-Inc/                    # Application headers
-├── bsp.h              # Board support package
-├── event.h            # Event handling system
-└── irq.h              # Interrupt handlers
-
-Src/                    # Application source
-├── main.c             # Entry point
-├── bsp.c              # BSP implementation  
-├── event.c            # Event system
-├── irq.c              # Interrupt handlers
-├── syscall.c          # System calls
-└── sysmem.c           # Memory management
-
-Drivers/Register_base/  # Hardware drivers
-├── Inc/               # Driver headers
-└── Src/               # Driver implementations
-
-Drivers/CMSIS/         # ARM CMSIS and STM32 device files
-├── RTT/               # SEGGER RTT for debug output
-
-Driver/OLED_UI_Core/  # Advanced OLED UI library (HAL-based)
+See `ARCHITECTURE.md` for the dependency-direction rules; this is the current
+on-disk layout (kept in sync with the repo, not aspirational):
 
 ```
+Inc/, Src/              # Entry point + top-level adapter layer
+├── main.c              # Entry point
+├── bsp.h/.c            # Board support package: init sequencing, pin wiring
+├── event.h/.c          # Button scan, software timers, app event dispatch
+├── irq.h/.c            # Hardware ISRs (minimal — SysTick just ticks)
+├── motor.h/.c          # Motor control/protection state machine
+├── syscall.c, sysmem.c # Newlib system call stubs
+
+Application/            # Hardware-independent application policy layer
+├── Inc/, Src/
+│   ├── app_event_queue.h/.c      # Ring buffer used to move work off ISRs
+│   ├── motor_state.h/.c          # Motor runtime state
+│   ├── motor_config_service.h/.c # Config load/save transaction, flash I/O
+│   └── motor_ui_model.h/.c       # Motor config <-> UI view-model mapping,
+│                                  #   and the only Application-layer file
+│                                  #   allowed to call into OLED_UI_MenuData
+│                                  #   (motor_ui_notify_* wraps the popups)
+
+Communication/           # STM32 <-> FPGA link
+└── Inc/, Src/fpga_protocol.h/.c  # UART framing/parsing for the Zynq link
+
+Drivers/Register_base/   # Register-level MCU peripheral drivers (no HAL/LL)
+├── Inc/                # One header per peripheral
+└── Src/                # One implementation per peripheral, returns DriverStatus
+
+Drivers/OLED_UI_Core/    # Vendored/adapted OLED menu UI framework
+├── Driver/Hardware_Driver/  # OLED_driver (SSD1306/1309 I/O) + OLED_UI_Driver (HW glue)
+├── Driver/Software_Driver/  # OLED.c (framebuffer/drawing) + OLED_Fonts
+└── OLED_UI/                 # OLED_UI.c (menu engine) + OLED_UI_MenuData.c
+                              #   (menu tree, windows, icons, popups)
+
+Drivers/CMSIS/            # ARM CMSIS + STM32F407 device files
+└── RTT/                  # SEGGER RTT debug output
+
+tests/host/                # Host-side unit tests (app event queue, encoder,
+                            #   fpga_protocol) — buildable off-target
+```
+
+**Layering rule enforced above**: only `Application/Src/motor_ui_model.c`
+includes `OLED_UI_MenuData.h`. `Src/event.c` (the top-level dispatcher) calls
+`motor_ui_notify_overcurrent_fault()` / `_restarting()` / `_max_restarts_reached()`
+instead of the `Show*Popup()` functions directly, so swapping the UI library
+never requires touching `event.c`.
 
 ## Development Workflow
 
@@ -340,144 +363,3 @@ MenuWindow CustomWindow = {
 - Event polling: Integrated with main application event loop
 
 This UI system provides a professional, industrial-grade interface suitable for motor monitoring and control applications, with full customization capabilities for specific hardware requirements.
-
-
-# 代码重构整理计划
-
-## 第一阶段：目录结构简化重组 (1.5小时)
-
-### 1.1 创建简洁的目录结构
-```
-Software/
-├── app/                    # 应用层
-│   ├── inc/               # 应用头文件
-│   └── src/               # 应用源文件
-├── drivers/               # 硬件驱动层
-│   ├── mcu_peripherals/   # MCU外设驱动 (原Register_base)
-│   │   ├── inc/
-│   │   └── src/
-│   ├── external_devices/  # 外部设备驱动
-│   │   ├── inc/
-│   │   └── src/
-│   ├── ui_core/          # UI驱动核心 (保持现有OLED_UI_Core)
-│   └── cmsis/            # ARM CMSIS
-├── ui/                   # UI界面层 (新增)
-│   ├── ui_menu.h/c       # UI菜单定义和配置
-│   └── ui_callback.h/c   # UI回调函数实现
-└── config/
-    └── board_config.h    # 硬件配置
-    └── system_includes.h # 集中头文件管理
-```
-
-### 1.2 文件迁移方案
-- `Inc/` + `Src/` → `app/inc/` + `app/src/`
-- `Drivers/Register_base/` → `drivers/mcu_peripherals/`
-- `Drivers/OLED_UI_Core/` → `drivers/ui_core/` (保持不变)
-- 从现有UI代码中提取菜单配置 → `ui/ui_menu.h/c`
-- 从现有UI代码中提取回调函数 → `ui/ui_callback.h/c`
-
-### 1.3 集中头文件管理
-- 创建 `config/system_includes.h` 作为主头文件
-- 在 `system_includes.h` 中包含所有必要的头文件：
-  - CMSIS标准头文件
-  - MCU外设驱动头文件  
-  - 外部设备驱动头文件
-  - UI核心头文件
-  - 应用层头文件
-- 所有 `.c` 文件只需包含 `#include "system_includes.h"`
-- 简化依赖管理，避免重复包含问题
-
-## 第二阶段：UI层分离重构 (2小时)
-
-### 2.1 UI菜单配置分离 (`ui/ui_menu.h/c`)
-- 提取所有MenuItem数组定义
-- 提取MenuWindow配置
-- 提取菜单层次结构定义
-- 提取图标和资源定义
-- **只包含数据结构和配置，无业务逻辑**
-
-### 2.2 UI回调函数分离 (`ui/ui_callback.h/c`)
-- 提取所有菜单项回调函数
-- 提取数值调节回调
-- 提取按键处理回调
-- 提取与应用层交互的接口函数
-- **包含所有UI相关的业务逻辑处理**
-
-### 2.3 UI驱动层保持不变 (`drivers/ui_core/`)
-- OLED硬件驱动保持原样
-- 图形引擎保持原样
-- UI核心引擎保持原样
-- 仅修改对菜单配置和回调的引用路径
-
-## 第三阶段：应用层和驱动层整理 (2小时)
-
-### 3.1 应用层代码整理
-- **main.c**: 保持简洁，添加清晰的模块初始化顺序
-- **event.c**: 整理事件处理，分类组织
-- **motor.c**: 电机控制逻辑优化
-- **irq.c**: 中断处理优化
-
-### 3.2 MCU驱动层规范化
-- 统一驱动接口命名风格
-- 添加英文doxygen注释
-- 清理未使用的函数
-- 确保每个外设模块独立
-
-### 3.3 硬件配置集中化
-- 创建`config/board_config.h`
-- 从bsp.h中提取纯硬件配置
-- 引脚定义、时钟配置集中管理
-
-## 第四阶段：命名规范统一 (1小时)
-
-### 4.1 目录和文件命名
-- 统一使用`snake_case`
-- 重命名不规范的目录和文件
-
-### 4.2 代码命名规范
-- 函数: `module_function_name()`
-- 变量: `snake_case`  
-- 统一注释为英文
-
-## 第五阶段：构建系统更新 (0.5小时)
-
-### 5.1 更新CMakeLists.txt
-- 修复模板变量和拼写错误
-- 更新新的目录路径
-- 添加新的UI层文件
-
-### 5.2 更新文档
-- 更新CLAUDE.md中的架构说明
-- 反映UI层分离的设计
-
-## 架构特点
-
-**简化的三层结构**：
-```
-应用层 (app/)         ← 业务逻辑，直接调用驱动
-    ↓
-驱动层 (drivers/)     ← 寄存器级硬件操作 + UI驱动
-    ↓  
-CMSIS层              ← ARM标准定义
-```
-
-**UI层分离设计**：
-- `drivers/ui_core/`: UI驱动和图形引擎 (不变)
-- `ui/ui_menu`: UI界面配置和布局 (配置层)
-- `ui/ui_callback`: UI业务逻辑处理 (逻辑层)
-
-**核心设计原则**：
-- 应用层直接访问寄存器驱动，无抽象层开销
-- UI驱动最小化改动，保持稳定
-- 配置和回调分离，便于维护
-- 保持bare-metal的性能优势
-
-## 预期成果
-
-- **UI层清晰分离**: 配置和回调分开，便于维护
-- **最小化UI驱动改动**: 保持现有UI驱动稳定
-- **统一代码规范**: 项目范围内的命名和注释统一
-- **优化的目录结构**: 三层架构清晰，职责明确
-
-估计总用时：6-7小时，重点关注UI层分离，最小化对现有UI驱动的影响。
-

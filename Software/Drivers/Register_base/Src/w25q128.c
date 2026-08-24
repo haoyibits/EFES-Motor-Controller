@@ -1,6 +1,8 @@
 /**
- * @file w25q128.c
- * @brief W25Q128 SPI flash driver implementation.
+ ******************************************************************************
+ * @file           : w25q128.c
+ * @brief          : W25Q128 SPI flash driver implementation
+ ******************************************************************************
  */
 
 #include <stddef.h>
@@ -36,6 +38,8 @@ static DriverStatus w25q128_transfer_byte(const W25Q128_Config_t *config,
                              w25q128_spi_timeout(config));
 }
 
+/* Every addressed command (read/program/erase) sends the 24-bit address as
+ * three bytes, MSB first. Shared here so each caller doesn't repeat it. */
 static DriverStatus w25q128_send_address(const W25Q128_Config_t *config,
                                          uint32_t address)
 {
@@ -53,6 +57,8 @@ static DriverStatus w25q128_send_address(const W25Q128_Config_t *config,
     return status;
 }
 
+/* Select the chip, send a single-byte command with no address/data phase
+ * (write-enable, write-disable, power-down, ...), then deselect. */
 static DriverStatus w25q128_send_command(const W25Q128_Config_t *config,
                                          uint8_t command)
 {
@@ -63,6 +69,10 @@ static DriverStatus w25q128_send_command(const W25Q128_Config_t *config,
     return status;
 }
 
+/* Common body for sector/block erase: wait for any prior operation to
+ * finish, set the write-enable-latch, issue "command + 24-bit address",
+ * then poll until the erase itself completes. Shared by
+ * w25q128_sector_erase() and w25q128_block_erase_64k(). */
 static DriverStatus w25q128_erase_addressed(const W25Q128_Config_t *config,
                                             uint8_t command,
                                             uint32_t address,
@@ -102,6 +112,8 @@ DriverStatus w25q128_init(const W25Q128_Config_t *config)
     gpio_init(config->cs_port, config->cs_pin, GPIO_MODE_OUTPUT,
               GPIO_OTYPE_PP, GPIO_SPEED_HIGH, GPIO_NOPULL);
     w25q128_cs_deselect(config);
+    /* Release any previous deep power-down state; harmless if the chip
+     * was already awake, and confirms the chip actually responds. */
     return w25q128_wake_up(config);
 }
 
@@ -183,6 +195,9 @@ DriverStatus w25q128_write_enable(const W25Q128_Config_t *config)
         return status;
     }
 
+    /* Confirm WEL actually latched rather than trusting the command was
+     * accepted; a program/erase issued without WEL set is silently
+     * ignored by the chip, so this check catches that early. */
     uint8_t status_register;
     status = w25q128_read_status_register(config, &status_register);
     if (status != DRIVER_STATUS_OK) {
@@ -229,6 +244,9 @@ DriverStatus w25q128_page_program(const W25Q128_Config_t *config,
                                   uint32_t address, const uint8_t *buffer,
                                   uint16_t length)
 {
+    /* A program command that crosses a page boundary wraps back to the
+     * start of the same page instead of continuing into the next one, so
+     * this is rejected rather than silently corrupting data. */
     uint32_t page_offset = address & (W25Q128_PAGE_SIZE - 1U);
     if ((!w25q128_config_valid(config)) || (buffer == NULL) || (length == 0U) ||
         (length > W25Q128_PAGE_SIZE) ||
@@ -311,6 +329,8 @@ DriverStatus w25q128_wake_up(const W25Q128_Config_t *config)
 
     DriverStatus status = w25q128_send_command(
         config, W25Q128_CMD_RELEASE_POWER_DOWN);
+    /* tRES1: the chip needs a brief settling time after release before it
+     * will accept further commands. */
     for (volatile uint32_t delay = 1000U; delay > 0U; --delay) {
         __NOP();
     }

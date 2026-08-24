@@ -1,11 +1,13 @@
 /**
- * @file ssd1309.h
- * @author Haoyi Chen
- * @date 2025-08-18
- * @brief SSD1309 OLED display driver for STM32F407VGT6
- *
- * @details This file contains SSD1309 OLED display function declarations
- * built on top of the generic I2C driver.
+ ******************************************************************************
+ * @file           : ssd1309.h
+ * @author         : Haoyi Chen
+ * @brief          : SSD1309 OLED display driver for STM32F407VGT6
+ ******************************************************************************
+ * @details
+ * This file contains SSD1309 OLED display function declarations built on
+ * top of the generic I2C driver.
+ ******************************************************************************
  */
 
 #ifndef SSD1309_H
@@ -18,18 +20,18 @@
  * @name SSD1309 I2C addresses
  * @{
  */
-#define SSD1309_I2C_ADDR_DEFAULT    0x3C  /**< Default I2C address */
-#define SSD1309_I2C_ADDR_ALT        0x3D  /**< Alternative I2C address */
+#define SSD1309_I2C_ADDR_DEFAULT 0x3C /**< Default I2C address */
+#define SSD1309_I2C_ADDR_ALT     0x3D /**< Alternative I2C address */
 /** @} */
 
 /**
  * @name SSD1309 Display dimensions
  * @{
  */
-#define SSD1309_WIDTH               128   /**< Display width in pixels */
-#define SSD1309_HEIGHT              64    /**< Display height in pixels */
-#define SSD1309_PAGES               8     /**< Number of pages (64/8) */
-#define SSD1309_MAX_BRIGHTNESS      255   /**< Maximum brightness/contrast value */
+#define SSD1309_WIDTH          128 /**< Display width in pixels */
+#define SSD1309_HEIGHT         64  /**< Display height in pixels */
+#define SSD1309_PAGES          8   /**< Number of pages (64/8) */
+#define SSD1309_MAX_BRIGHTNESS 255 /**< Maximum brightness/contrast value */
 /** @} */
 
 /**
@@ -38,34 +40,34 @@
  * @{
  */
 /* Fundamental Commands */
-#define SSD1309_DISPLAYOFF          0xAE  /**< Display OFF */
-#define SSD1309_DISPLAYON           0xAF  /**< Display ON */
-#define SSD1309_SETCONTRAST         0x81  /**< Set contrast */
-#define SSD1309_DISPLAYALLON_RESUME 0xA4  /**< Resume to RAM content display */
-#define SSD1309_DISPLAYALLON        0xA5  /**< Entire display ON */
-#define SSD1309_NORMALDISPLAY       0xA6  /**< Normal display */
-#define SSD1309_INVERTDISPLAY       0xA7  /**< Inverted display */
+#define SSD1309_DISPLAYOFF          0xAE /**< Display OFF */
+#define SSD1309_DISPLAYON           0xAF /**< Display ON */
+#define SSD1309_SETCONTRAST         0x81 /**< Set contrast */
+#define SSD1309_DISPLAYALLON_RESUME 0xA4 /**< Resume to RAM content display */
+#define SSD1309_DISPLAYALLON        0xA5 /**< Entire display ON */
+#define SSD1309_NORMALDISPLAY       0xA6 /**< Normal display */
+#define SSD1309_INVERTDISPLAY       0xA7 /**< Inverted display */
 
 
-#define SSD1309_MEMORYMODE          0x20  /**< Set Memory Addressing Mode */
-#define SSD1309_COLUMNADDR          0x21  /**< Set Column Address */
-#define SSD1309_PAGEADDR            0x22  /**< Set Page Address */
+#define SSD1309_MEMORYMODE 0x20 /**< Set Memory Addressing Mode */
+#define SSD1309_COLUMNADDR 0x21 /**< Set Column Address */
+#define SSD1309_PAGEADDR   0x22 /**< Set Page Address */
 
 /* Hardware Configuration Commands */
-#define SSD1309_SETSTARTLINE        0x40  /**< Set start line address */
-#define SSD1309_SEGREMAP            0xA0  /**< Set Segment Re-map */
-#define SSD1309_SEGREMAP_REVERSE    0xA1  /**< Set Segment Re-map (reverse) */
-#define SSD1309_SETMULTIPLEX        0xA8  /**< Set multiplex ratio */
-#define SSD1309_COMSCANINC          0xC0  /**< Set COM output scan direction */
-#define SSD1309_COMSCANDEC          0xC8  /**< Set COM output scan direction */
-#define SSD1309_SETDISPLAYOFFSET    0xD3  /**< Set display offset */
-#define SSD1309_SETCOMPINS          0xDA  /**< Set COM pins hardware config */
+#define SSD1309_SETSTARTLINE     0x40 /**< Set start line address */
+#define SSD1309_SEGREMAP         0xA0 /**< Set Segment Re-map */
+#define SSD1309_SEGREMAP_REVERSE 0xA1 /**< Set Segment Re-map (reverse) */
+#define SSD1309_SETMULTIPLEX     0xA8 /**< Set multiplex ratio */
+#define SSD1309_COMSCANINC       0xC0 /**< Set COM output scan direction */
+#define SSD1309_COMSCANDEC       0xC8 /**< Set COM output scan direction */
+#define SSD1309_SETDISPLAYOFFSET 0xD3 /**< Set display offset */
+#define SSD1309_SETCOMPINS       0xDA /**< Set COM pins hardware config */
 
 /* Timing & Driving Scheme Setting Commands */
-#define SSD1309_SETDISPLAYCLOCKDIV  0xD5  /**< Set display clock divide ratio */
-#define SSD1309_SETPRECHARGE        0xD9  /**< Set pre-charge period */
-#define SSD1309_SETVCOMDETECT       0xDB  /**< Set VCOM deselect level */
-#define SSD1309_CHARGEPUMP          0x8D  /**< Set DC-DC enable */
+#define SSD1309_SETDISPLAYCLOCKDIV 0xD5 /**< Set display clock divide ratio */
+#define SSD1309_SETPRECHARGE       0xD9 /**< Set pre-charge period */
+#define SSD1309_SETVCOMDETECT      0xDB /**< Set VCOM deselect level */
+#define SSD1309_CHARGEPUMP         0x8D /**< Set DC-DC enable */
 
 /** @} */
 

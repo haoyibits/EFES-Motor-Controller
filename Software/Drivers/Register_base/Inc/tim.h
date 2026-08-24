@@ -1,17 +1,20 @@
 /**
- * @file tim.h
- * @author Haoyi Chen
- * @date 2025-08-03
- * @brief STM32F4 Timer register-level driver header
- *
- * @details This file contains Timer function declarations, structures, and macro definitions
- * for STM32F407 series microcontrollers.
+ ******************************************************************************
+ * @file           : tim.h
+ * @author         : Haoyi Chen
+ * @brief          : STM32F4 Timer register-level driver header
+ ******************************************************************************
+ * @details
+ * This file contains Timer function declarations, structures, and macro
+ * definitions for STM32F407 series microcontrollers.
+ ******************************************************************************
  */
 
 #ifndef TIM_H
 #define TIM_H
 
 #include "stm32f407xx.h"
+#include "driver_status.h"
 
 /**
  * @brief Timer initialization configuration structure
@@ -37,50 +40,50 @@ typedef struct {
  * @name Timer Counter Modes
  * @{
  */
-#define TIM_COUNTERMODE_UP             0x00  /**< Up-counting mode */
-#define TIM_COUNTERMODE_DOWN           0x01  /**< Down-counting mode */
-#define TIM_COUNTERMODE_CENTERALIGNED1 0x02  /**< Center-aligned mode 1 */
-#define TIM_COUNTERMODE_CENTERALIGNED2 0x03  /**< Center-aligned mode 2 */
-#define TIM_COUNTERMODE_CENTERALIGNED3 0x04  /**< Center-aligned mode 3 */
+#define TIM_COUNTERMODE_UP             0x00 /**< Up-counting mode */
+#define TIM_COUNTERMODE_DOWN           0x01 /**< Down-counting mode */
+#define TIM_COUNTERMODE_CENTERALIGNED1 0x02 /**< Center-aligned mode 1 */
+#define TIM_COUNTERMODE_CENTERALIGNED2 0x03 /**< Center-aligned mode 2 */
+#define TIM_COUNTERMODE_CENTERALIGNED3 0x04 /**< Center-aligned mode 3 */
 /** @} */
 
 /**
  * @name Output Compare Modes
  * @{
  */
-#define TIM_OCMODE_FROZEN           0x00  /**< Frozen mode */
-#define TIM_OCMODE_ACTIVE           0x01  /**< Active mode */
-#define TIM_OCMODE_INACTIVE         0x02  /**< Inactive mode */
-#define TIM_OCMODE_TOGGLE           0x03  /**< Toggle mode */
-#define TIM_OCMODE_PWM1             0x06  /**< PWM mode 1 */
-#define TIM_OCMODE_PWM2             0x07  /**< PWM mode 2 */
+#define TIM_OCMODE_FROZEN   0x00 /**< Frozen mode */
+#define TIM_OCMODE_ACTIVE   0x01 /**< Active mode */
+#define TIM_OCMODE_INACTIVE 0x02 /**< Inactive mode */
+#define TIM_OCMODE_TOGGLE   0x03 /**< Toggle mode */
+#define TIM_OCMODE_PWM1     0x06 /**< PWM mode 1 */
+#define TIM_OCMODE_PWM2     0x07 /**< PWM mode 2 */
 /** @} */
 
 /**
  * @name Output Compare Polarity
  * @{
  */
-#define TIM_OCPOLARITY_HIGH         0x00  /**< Active high polarity */
-#define TIM_OCPOLARITY_LOW          0x01  /**< Active low polarity */
+#define TIM_OCPOLARITY_HIGH 0x00 /**< Active high polarity */
+#define TIM_OCPOLARITY_LOW  0x01 /**< Active low polarity */
 /** @} */
 
 /**
  * @name Clock Division
  * @{
  */
-#define TIM_CLOCKDIVISION_DIV1      0x00  /**< Clock not divided */
-#define TIM_CLOCKDIVISION_DIV2      0x01  /**< Clock divided by 2 */
-#define TIM_CLOCKDIVISION_DIV4      0x02  /**< Clock divided by 4 */
+#define TIM_CLOCKDIVISION_DIV1 0x00 /**< Clock not divided */
+#define TIM_CLOCKDIVISION_DIV2 0x01 /**< Clock divided by 2 */
+#define TIM_CLOCKDIVISION_DIV4 0x02 /**< Clock divided by 4 */
 /** @} */
 
 /**
  * @name Timer Channels
  * @{
  */
-#define TIM_CHANNEL_1               0x00  
-#define TIM_CHANNEL_2               0x01  
-#define TIM_CHANNEL_3               0x02  
-#define TIM_CHANNEL_4               0x03  
+#define TIM_CHANNEL_1 0x00
+#define TIM_CHANNEL_2 0x01
+#define TIM_CHANNEL_3 0x02
+#define TIM_CHANNEL_4 0x03
 /** @} */
 
 /**
@@ -88,20 +91,24 @@ typedef struct {
  * 
  * @param TIMx Timer instance (TIM1-TIM14)
  * @param init Pointer to timer initialization structure
- * 
+ * @return DriverStatus DRIVER_STATUS_OK on success, DRIVER_STATUS_INVALID_ARGUMENT
+ *         if TIMx or init is NULL
+ *
  * @note Timer clock must be enabled separately via RCC registers
  */
-void tim_init(TIM_TypeDef *TIMx, TIM_InitTypeDef *init);
+DriverStatus tim_init(TIM_TypeDef *TIMx, TIM_InitTypeDef *init);
 
 /**
  * @brief Configure timer channel for PWM output
- * 
+ *
  * @param TIMx Timer instance
  * @param config Pointer to PWM configuration structure
- * 
+ * @return DriverStatus DRIVER_STATUS_OK on success, DRIVER_STATUS_INVALID_ARGUMENT
+ *         if TIMx or config is NULL, or the channel is out of range
+ *
  * @note The corresponding GPIO pin must be configured separately as alternate function
  */
-void tim_pwm_config(TIM_TypeDef *TIMx, TIM_PWM_ConfigTypeDef *config);
+DriverStatus tim_pwm_config(TIM_TypeDef *TIMx, TIM_PWM_ConfigTypeDef *config);
 
 /**
  * @brief Enable timer counter

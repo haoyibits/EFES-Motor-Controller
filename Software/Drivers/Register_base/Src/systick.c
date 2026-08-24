@@ -2,7 +2,6 @@
  ******************************************************************************
  * @file           : systick.c
  * @author         : Haoyi Chen
- * @date           : 2025-08-10
  * @brief          : SysTick timer implementation for timing operations
  ******************************************************************************
  * @details

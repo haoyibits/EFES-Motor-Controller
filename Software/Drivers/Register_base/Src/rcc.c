@@ -1,6 +1,8 @@
 /**
- * @file rcc.c
- * @brief STM32F407 RCC register-level driver.
+ ******************************************************************************
+ * @file           : rcc.c
+ * @brief          : STM32F407 RCC register-level driver
+ ******************************************************************************
  */
 
 #include <stddef.h>
@@ -16,6 +18,8 @@ static uint32_t pclk1_frequency = RCC_HSI_FREQUENCY;
 static uint32_t pclk2_frequency = RCC_HSI_FREQUENCY;
 uint32_t system_clock = RCC_HSI_FREQUENCY;
 
+/* Generic "poll a register until (*reg & mask) == expected" helper, used
+ * to wait for HSI/HSE/PLL ready flags and SWS clock-switch confirmation. */
 static DriverStatus rcc_wait_mask(volatile uint32_t *reg, uint32_t mask,
                                   uint32_t expected)
 {
@@ -29,6 +33,9 @@ static DriverStatus rcc_wait_mask(volatile uint32_t *reg, uint32_t mask,
     return DRIVER_STATUS_TIMEOUT;
 }
 
+/* RCC_AHB_DIVx encodes "not divided" as 0 and 2/4/.../512 as 8-15 (the
+ * top bit of HPRE selects division at all); the low 3 bits of encodings
+ * 8-15 index the actual divisor table. */
 static uint32_t rcc_ahb_divisor(RCC_AHB_PrescalerTypeDef prescaler)
 {
     static const uint16_t divisors[8] = {2U, 4U, 8U, 16U, 64U, 128U, 256U, 512U};
@@ -36,6 +43,8 @@ static uint32_t rcc_ahb_divisor(RCC_AHB_PrescalerTypeDef prescaler)
     return (encoding < 8U) ? 1U : divisors[encoding - 8U];
 }
 
+/* Same idea as rcc_ahb_divisor() but APB's PPREx field only spans 2-16:
+ * encodings 4-7 give divisors 2,4,8,16 (a plain power-of-two shift). */
 static uint32_t rcc_apb_divisor(RCC_APB_PrescalerTypeDef prescaler)
 {
     uint32_t encoding = (uint32_t)prescaler;
@@ -56,6 +65,9 @@ static uint8_t rcc_apb_prescaler_valid(RCC_APB_PrescalerTypeDef prescaler)
             ((value >= RCC_APB_DIV2) && (value <= RCC_APB_DIV16))) ? 1U : 0U;
 }
 
+/* Minimum flash wait states for a given HCLK at VOS scale 1, 3.3V supply
+ * (RM0090 Table 10). rcc_validate_config() rejects a caller-supplied
+ * Latency lower than what this returns. */
 static uint8_t rcc_flash_latency_required(uint32_t hclk)
 {
     if (hclk > 150000000UL) return 5U;
@@ -66,6 +78,8 @@ static uint8_t rcc_flash_latency_required(uint32_t hclk)
     return 0U;
 }
 
+/* Turn on HSI or HSE and wait for its ready flag; used both directly and
+ * as the PLL's input source. */
 static DriverStatus rcc_enable_source(RCC_PLLSourceTypeDef source)
 {
     if (source == RCC_PLL_SOURCE_HSE) {
@@ -76,6 +90,8 @@ static DriverStatus rcc_enable_source(RCC_PLLSourceTypeDef source)
     return rcc_wait_mask(&RCC->CR, RCC_CR_HSIRDY, RCC_CR_HSIRDY);
 }
 
+/* Request a SYSCLK source switch via CFGR.SW and wait for CFGR.SWS to
+ * confirm the switch actually completed. */
 static DriverStatus rcc_switch_system_clock(uint32_t sw, uint32_t sws)
 {
     RCC->CFGR = (RCC->CFGR & ~RCC_CFGR_SW) | sw;
@@ -124,6 +140,11 @@ static DriverStatus rcc_validate_config(const RCC_ClockConfigTypeDef *config,
             return DRIVER_STATUS_INVALID_ARGUMENT;
         }
 
+        /* PLL input (after /M) must land in 1-2MHz, and VCO output
+         * (input * N) must land in 100-432MHz, per RM0090's PLL
+         * constraints; violating either gives an out-of-spec or
+         * non-functional PLL. Computed in 64-bit to avoid overflowing
+         * before the division. */
         uint32_t pll_input = source_frequency / config->PLL_M;
         uint64_t vco = ((uint64_t)source_frequency * config->PLL_N) /
                        config->PLL_M;
@@ -138,6 +159,7 @@ static DriverStatus rcc_validate_config(const RCC_ClockConfigTypeDef *config,
 
     uint32_t calculated_hclk = source_frequency /
                                rcc_ahb_divisor(config->AHB_Prescaler);
+    /* APB1 is capped at 42MHz and APB2 at 84MHz on the STM32F407 */
     if ((source_frequency > RCC_MAX_SYSCLK) ||
         (calculated_hclk > RCC_MAX_SYSCLK) ||
         ((calculated_hclk / rcc_apb_divisor(config->APB1_Prescaler)) >
@@ -172,6 +194,8 @@ DriverStatus rcc_system_clock_config(const RCC_ClockConfigTypeDef *config)
         return status;
     }
 
+    /* Raise the voltage scaling to VOS scale 1 (needed above ~144MHz) and
+     * set flash wait states/caches/prefetch before ramping SYSCLK up. */
     RCC->APB1ENR |= RCC_APB1ENR_PWREN;
     PWR->CR |= PWR_CR_VOS;
     FLASH->ACR = (FLASH->ACR & ~FLASH_ACR_LATENCY) |
@@ -188,12 +212,14 @@ DriverStatus rcc_system_clock_config(const RCC_ClockConfigTypeDef *config)
         status = rcc_enable_source(config->PLLSource);
         if (status != DRIVER_STATUS_OK) return status;
 
+        /* PLLCFGR can only be written while the PLL is off */
         RCC->CR &= ~RCC_CR_PLLON;
         status = rcc_wait_mask(&RCC->CR, RCC_CR_PLLRDY, 0U);
         if (status != DRIVER_STATUS_OK) return status;
 
         uint32_t pll_source_bit = (config->PLLSource == RCC_PLL_SOURCE_HSE) ?
                                   RCC_PLLCFGR_PLLSRC : 0U;
+        /* PLLP is stored as (P/2 - 1): P=2->0, P=4->1, P=6->2, P=8->3 */
         RCC->PLLCFGR = ((uint32_t)config->PLL_M << RCC_PLLCFGR_PLLM_Pos) |
                        ((uint32_t)config->PLL_N << RCC_PLLCFGR_PLLN_Pos) |
                        ((((uint32_t)config->PLL_P / 2U) - 1U) <<
@@ -234,6 +260,10 @@ DriverStatus rcc_system_clock_config(const RCC_ClockConfigTypeDef *config)
 
 DriverStatus rcc_config_max_frequency(uint8_t use_hse, uint32_t hse_freq)
 {
+    /* PLL_M divides the source down to a 1MHz PLL input (source_freq/M);
+     * for HSI that's fixed at 16MHz/8=2MHz... PLL_N then multiplies back
+     * up to a 336MHz VCO (2MHz*168 for HSI, 1MHz*336 for HSE), and /PLL_P
+     * (=2) yields the 168MHz SYSCLK target for both paths. */
     RCC_ClockConfigTypeDef config = {
         .ClockSource = RCC_CLOCK_PLL,
         .PLLSource = use_hse ? RCC_PLL_SOURCE_HSE : RCC_PLL_SOURCE_HSI,
@@ -241,11 +271,11 @@ DriverStatus rcc_config_max_frequency(uint8_t use_hse, uint32_t hse_freq)
         .PLL_M = use_hse ? (uint8_t)(hse_freq / 1000000UL) : 8U,
         .PLL_N = use_hse ? 336U : 168U,
         .PLL_P = 2U,
-        .PLL_Q = 7U,
+        .PLL_Q = 7U, /* 168MHz / 7 = 48MHz for USB OTG FS / SDIO */
         .AHB_Prescaler = RCC_AHB_DIV1,
-        .APB1_Prescaler = RCC_APB_DIV4,
-        .APB2_Prescaler = RCC_APB_DIV2,
-        .Latency = 5U
+        .APB1_Prescaler = RCC_APB_DIV4, /* 168/4 = 42MHz, at the APB1 limit */
+        .APB2_Prescaler = RCC_APB_DIV2, /* 168/2 = 84MHz, at the APB2 limit */
+        .Latency = 5U /* Required flash wait states at 168MHz, see rcc_flash_latency_required() */
     };
 
     if (use_hse && ((hse_freq < 4000000UL) ||

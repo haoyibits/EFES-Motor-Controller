@@ -1,11 +1,14 @@
 /**
- * @file button.c
- * @author Haoyi Chen
- * @date 2025-08-14
- * @brief STM32F4 Button driver implementation with optimized scanning
- *
- * @details This file contains optimized button function implementations using 
- * shared systick timer and shift register debouncing for efficient multi-button scanning.
+ ******************************************************************************
+ * @file           : button.c
+ * @author         : Haoyi Chen
+ * @brief          : STM32F4 Button driver implementation with optimized scanning
+ ******************************************************************************
+ * @details
+ * This file contains optimized button function implementations using
+ * shared systick timer and shift register debouncing for efficient
+ * multi-button scanning.
+ ******************************************************************************
  */
 
 #include <stddef.h>
