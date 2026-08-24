@@ -43,22 +43,22 @@ This is a comprehensive motor monitoring solution featuring real-time current se
 ### Core Modules
 
 #### 1. Board Support Package (BSP)
-- **Files**: `Inc/bsp.h`, `Src/bsp.c`
+- **Files**: `Software/inc/bsp.h`, `Software/src/bsp.c`
 - **Function**: Hardware initialization, pin configuration, system clock setup
 - **Features**: Unified hardware abstraction interface
 
 #### 2. Register-based Driver Layer
-- **Location**: `Drivers/Register_base/`
+- **Location**: `Software/drivers/register_base/`
 - **Modules**: GPIO, ADC, DMA, TIM, UART, I2C, etc.
 - **Features**: Direct register operations, no HAL dependencies
 
 #### 3. Event Processing System
-- **Files**: `Inc/event.h`, `Src/event.c`
+- **Files**: `Software/inc/event.h`, `Software/src/event.c`
 - **Function**: Motor control state machine, button handling, periodic monitoring
 - **Architecture**: Main loop polling with interrupt-triggered events
 
 #### 4. OLED UI Library
-- **Location**: `Drivers/OLED_UI_Core/`
+- **Location**: `Software/drivers/oled_ui_core/`
 - **Features**: Multi-level menus, graphics rendering, Chinese font support
 - **Interface**: I2C communication, button + encoder input
 

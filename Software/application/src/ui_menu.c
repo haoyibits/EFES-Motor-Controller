@@ -1,5 +1,5 @@
-#include "OLED_UI_MenuData.h"
-#include "../../../Inc/motor.h"
+#include "ui_menu.h"
+#include "motor.h"
 #include "SEGGER_RTT.h"
 #include "motor_ui_model.h"
 

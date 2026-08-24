@@ -31,28 +31,28 @@ Build outputs:
 
 ### Core Structure
 - **Bare-metal approach**: No HAL/LL libraries, direct register programming
-- **Modular design**: Hardware drivers in `Drivers/Register_base/`
+- **Modular design**: Hardware drivers in `drivers/register_base/`
 - **Event-driven**: Main loop handles scanning and event processing
 - **Real-time monitoring**: ADC-DMA for continuous current sensing
 
 ### Key Components
 
-1. **Board Support Package (BSP)**: `Inc/bsp.h`, `Src/bsp.c`
+1. **Board Support Package (BSP)**: `inc/bsp.h`, `src/bsp.c`
    - Central hardware configuration
    - System initialization sequence
    - Hardware pin definitions
 
-2. **Register-based Drivers**: `Drivers/Register_base/`
+2. **Register-based Drivers**: `drivers/register_base/`
    - Low-level hardware abstraction
    - Each peripheral has separate .h/.c files
    - Direct register manipulation for optimal performance
 
-3. **Event System**: `Inc/event.h`, `Src/event.c`
+3. **Event System**: `inc/event.h`, `src/event.c`
    - Motor control state machine
    - Button handling
    - Periodic scanning and monitoring
 
-4. **Main Application**: `Src/main.c`
+4. **Main Application**: `src/main.c`
    - Simple initialization and main loop
    - SEGGER RTT debug output
 
@@ -79,8 +79,12 @@ Build outputs:
 See `ARCHITECTURE.md` for the dependency-direction rules; this is the current
 on-disk layout (kept in sync with the repo, not aspirational):
 
+Top-level directory names are `snake_case`; the driver-library internals under
+`drivers/oled_ui_core/` and `drivers/cmsis/` keep their upstream casing since
+they are vendored/adapted, not project-authored.
+
 ```
-Inc/, Src/              # Entry point + top-level adapter layer
+inc/, src/              # Entry point + top-level adapter layer
 ├── main.c              # Entry point
 ├── bsp.h/.c            # Board support package: init sequencing, pin wiring
 ├── event.h/.c          # Button scan, software timers, app event dispatch
@@ -88,45 +92,50 @@ Inc/, Src/              # Entry point + top-level adapter layer
 ├── motor.h/.c          # Motor control/protection state machine
 ├── syscall.c, sysmem.c # Newlib system call stubs
 
-Application/            # Hardware-independent application policy layer
-├── Inc/, Src/
+application/            # Hardware-independent application policy layer
+├── inc/, src/
 │   ├── app_event_queue.h/.c      # Ring buffer used to move work off ISRs
 │   ├── motor_state.h/.c          # Motor runtime state
 │   ├── motor_config_service.h/.c # Config load/save transaction, flash I/O
-│   └── motor_ui_model.h/.c       # Motor config <-> UI view-model mapping,
-│                                  #   and the only Application-layer file
-│                                  #   allowed to call into OLED_UI_MenuData
-│                                  #   (motor_ui_notify_* wraps the popups)
+│   ├── motor_ui_model.h/.c       # Motor config <-> UI view-model mapping;
+│   │                              #   motor_ui_notify_* wraps the popups so
+│   │                              #   event.c never touches UI internals
+│   └── ui_menu.h/.c               # Menu tree, windows, popups, and the
+│                                  #   callbacks that wire them to the motor
+│                                  #   domain (project-specific, not vendored)
 
-Communication/           # STM32 <-> FPGA link
-└── Inc/, Src/fpga_protocol.h/.c  # UART framing/parsing for the Zynq link
+communication/           # STM32 <-> FPGA link
+└── inc/, src/fpga_protocol.h/.c  # UART framing/parsing for the Zynq link
 
-Drivers/Register_base/   # Register-level MCU peripheral drivers (no HAL/LL)
-├── Inc/                # One header per peripheral
-└── Src/                # One implementation per peripheral, returns DriverStatus
+drivers/register_base/   # Register-level MCU peripheral drivers (no HAL/LL)
+├── inc/                # One header per peripheral
+└── src/                # One implementation per peripheral, returns DriverStatus
 
-Drivers/OLED_UI_Core/    # Vendored/adapted OLED menu UI framework
+drivers/oled_ui_core/    # Vendored/adapted OLED menu UI framework (generic,
+│                        #   project-agnostic — no motor/application includes)
 ├── Driver/Hardware_Driver/  # OLED_driver (SSD1306/1309 I/O) + OLED_UI_Driver (HW glue)
 ├── Driver/Software_Driver/  # OLED.c (framebuffer/drawing) + OLED_Fonts
-└── OLED_UI/                 # OLED_UI.c (menu engine) + OLED_UI_MenuData.c
-                              #   (menu tree, windows, icons, popups)
+└── OLED_UI/                 # OLED_UI.c: generic MenuPage/MenuItem/Window engine
 
-Drivers/CMSIS/            # ARM CMSIS + STM32F407 device files
+drivers/cmsis/            # ARM CMSIS + STM32F407 device files
 └── RTT/                  # SEGGER RTT debug output
 
 tests/host/                # Host-side unit tests (app event queue, encoder,
                             #   fpga_protocol) — buildable off-target
 ```
 
-**Layering rule enforced above**: only `Application/Src/motor_ui_model.c`
-includes `OLED_UI_MenuData.h`. `Src/event.c` (the top-level dispatcher) calls
+**Layering rule enforced above**: the concrete menu tree and its callbacks
+(`ui_menu.h/.c`) live in `application/`, not inside the vendored
+`drivers/oled_ui_core/` library — that directory stays generic and reusable.
+`application/src/motor_ui_model.c` is the only file allowed to call into
+`ui_menu.h`. `src/event.c` (the top-level dispatcher) calls
 `motor_ui_notify_overcurrent_fault()` / `_restarting()` / `_max_restarts_reached()`
 instead of the `Show*Popup()` functions directly, so swapping the UI library
 never requires touching `event.c`.
 
 ## Development Workflow
 
-1. **Modify hardware drivers** in `Drivers/Register_base/` for new peripherals
+1. **Modify hardware drivers** in `drivers/register_base/` for new peripherals
 2. **Update BSP configuration** in `bsp.h`/`bsp.c` for pin assignments
 3. **Add event handlers** in `event.c` for new functionality
 4. **Use SEGGER RTT** for debug output instead of printf
@@ -157,11 +166,11 @@ When creating commits, always ensure they are authored by the project owner, not
 
 ## OLED UI Library
 
-The project includes an advanced OLED UI library located in `Drivers/OLED_UI_Core/` that provides comprehensive menu-driven interface capabilities.
+The project includes an advanced OLED UI library located in `drivers/oled_ui_core/` that provides comprehensive menu-driven interface capabilities.
 
 ### OLED_UI_Core Architecture
 
-**Library Structure**: `Drivers/OLED_UI_Core/HAL/OLED_UI_Core/`
+**Library Structure**: `drivers/oled_ui_core/`
 ```
 Driver/
 ├── Hardware_Driver/    # Low-level OLED communication
@@ -171,11 +180,13 @@ Driver/
     ├── OLED.h/c           # Display buffer and drawing functions
     └── OLED_Fonts.h/c     # Font rendering system
 
-OLED_UI/               # High-level UI framework
-├── OLED_UI.h/c           # Menu system and event handling
-├── OLED_UI_MenuData.h/c  # Menu structure definitions
-└── misc.h/c              # Utility functions
+OLED_UI/               # High-level UI framework (generic engine only —
+└── OLED_UI.h/c           #   menu system and event handling)
 ```
+
+Project-specific menu data (the actual menu tree, windows, popups, and their
+callbacks) lives in `application/inc/ui_menu.h` and `application/src/ui_menu.c`,
+not inside this vendored library — see the File Organization section above.
 
 ### Key Features
 
@@ -227,9 +238,9 @@ The project implements an excellent software timer system using SysTick that ser
 
 **File Organization**:
 ```
-Drivers/Register_base/
+drivers/register_base/
 ├── systick.h/c           # Core SysTick implementation (1ms base)
-Src/
+src/
 ├── irq.c                 # Hardware interrupt handlers (minimal processing)
 ├── event.c               # Application event handlers (business logic)
 └── main.c                # Main loop scheduling (scan_check)
@@ -263,14 +274,15 @@ The project integrates a professional OLED UI library for motor monitoring inter
 
 **File Structure**:
 ```
-Drivers/OLED_UI_Core/
+drivers/oled_ui_core/       # Vendored, project-agnostic UI engine
 ├── Driver/
 │   ├── Hardware_Driver/    # Low-level OLED communication (I2C-based)
 │   └── Software_Driver/    # Graphics engine and font rendering
-├── OLED_UI/               # High-level UI framework
-│   ├── OLED_UI.h/c           # Core UI engine and menu system
-│   ├── OLED_UI_MenuData.h/c  # Motor monitor menu definitions
-└── OLED_UI_Launcher.h/c   # UI initialization and integration
+└── OLED_UI/               # OLED_UI.h/c: core UI engine and menu system
+
+application/                # Project-specific menu content
+├── inc/ui_menu.h
+└── src/ui_menu.c           # Motor monitor menu tree, windows, popups
 ```
 
 ### Menu System Implementation

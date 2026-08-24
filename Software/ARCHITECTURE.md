@@ -1,7 +1,7 @@
 # Application and register-driver architecture
 
 The C1 refactor keeps all register-level peripheral implementations in
-`Drivers/Register_base` unchanged. It separates application policy from hardware
+`drivers/register_base` unchanged. It separates application policy from hardware
 effects so UI behavior can be tested and changed without rewriting MCU drivers.
 
 ## Dependency direction

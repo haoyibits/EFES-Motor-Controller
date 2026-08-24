@@ -1,5 +1,5 @@
-#ifndef __OLED_UI_MENUDATA_H
-#define __OLED_UI_MENUDATA_H
+#ifndef UI_MENU_H
+#define UI_MENU_H
 // 检测是否是C++编译器
 #ifdef __cplusplus
 extern "C" {

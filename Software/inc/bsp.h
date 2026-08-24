@@ -40,9 +40,9 @@
 #include "w25q128.h"
 
 /* OLED UI Library */
-#include "../Drivers/OLED_UI_Core/Driver/Hardware_Driver/OLED_driver.h"
-#include "../Drivers/OLED_UI_Core/Driver/Hardware_Driver/OLED_UI_Driver.h"
-#include "../Drivers/OLED_UI_Core/OLED_UI/OLED_UI.h"
+#include "OLED_driver.h"
+#include "OLED_UI_Driver.h"
+#include "OLED_UI.h"
 
 
 
