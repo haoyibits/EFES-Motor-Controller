@@ -11,6 +11,7 @@
 /Software/build/
 /Software/release/
 /Zynq7020/build/
+/Zynq7020/vitis_ws/
 .Xil/
 *.jou
 *.str
