@@ -10,8 +10,18 @@ module pwm_packet_parser (
     output logic        pwm_enable,
     output logic [7:0]  last_sequence,
     output logic        config_valid,
-    output logic        frame_error
+    output logic        frame_error,
+    output logic [7:0]  status_code,
+    output logic [7:0]  response_sequence
 );
+    import crc16_pkg::crc16_next;
+
+    localparam logic [7:0] STATUS_OK          = 8'h00;
+    localparam logic [7:0] STATUS_ERR_CRC     = 8'h01;
+    localparam logic [7:0] STATUS_ERR_RANGE   = 8'h02;
+    localparam logic [7:0] STATUS_ERR_FORMAT  = 8'h03;
+    localparam logic [7:0] SEQUENCE_UNKNOWN   = 8'hFF;
+
     typedef enum logic [3:0] {
         ST_SOF0,
         ST_SOF1,
@@ -33,23 +43,6 @@ module pwm_packet_parser (
     logic [7:0]  pending_flags;
     logic [7:0]  pending_sequence;
 
-    function automatic logic [15:0] crc16_next(
-        input logic [15:0] crc_in,
-        input logic [7:0] data_in
-    );
-        logic [15:0] value;
-        begin
-            value = crc_in ^ {data_in, 8'h00};
-            for (int i = 0; i < 8; i++) begin
-                if (value[15])
-                    value = (value << 1) ^ 16'h1021;
-                else
-                    value = value << 1;
-            end
-            crc16_next = value;
-        end
-    endfunction
-
     always_ff @(posedge clk) begin
         if (!rst_n) begin
             state              <= ST_SOF0;
@@ -66,6 +59,8 @@ module pwm_packet_parser (
             last_sequence      <= 8'd0;
             config_valid       <= 1'b0;
             frame_error        <= 1'b0;
+            status_code        <= STATUS_OK;
+            response_sequence  <= SEQUENCE_UNKNOWN;
         end else begin
             config_valid <= 1'b0;
             frame_error  <= 1'b0;
@@ -89,8 +84,10 @@ module pwm_packet_parser (
                             crc <= crc16_next(16'hFFFF, rx_data);
                             state <= ST_COMMAND;
                         end else begin
-                            frame_error <= 1'b1;
-                            state <= ST_SOF0;
+                            frame_error       <= 1'b1;
+                            status_code       <= STATUS_ERR_FORMAT;
+                            response_sequence <= SEQUENCE_UNKNOWN;
+                            state             <= ST_SOF0;
                         end
                     end
 
@@ -99,8 +96,10 @@ module pwm_packet_parser (
                             crc <= crc16_next(crc, rx_data);
                             state <= ST_LENGTH;
                         end else begin
-                            frame_error <= 1'b1;
-                            state <= ST_SOF0;
+                            frame_error       <= 1'b1;
+                            status_code       <= STATUS_ERR_FORMAT;
+                            response_sequence <= SEQUENCE_UNKNOWN;
+                            state             <= ST_SOF0;
                         end
                     end
 
@@ -109,8 +108,10 @@ module pwm_packet_parser (
                             crc <= crc16_next(crc, rx_data);
                             state <= ST_SEQ;
                         end else begin
-                            frame_error <= 1'b1;
-                            state <= ST_SOF0;
+                            frame_error       <= 1'b1;
+                            status_code       <= STATUS_ERR_FORMAT;
+                            response_sequence <= SEQUENCE_UNKNOWN;
+                            state             <= ST_SOF0;
                         end
                     end
 
@@ -148,17 +149,23 @@ module pwm_packet_parser (
                     ST_CRC_HI: begin
                         state <= ST_SOF0;
                         if ({rx_data, received_crc_low} != crc) begin
-                            frame_error <= 1'b1;
+                            frame_error       <= 1'b1;
+                            status_code       <= STATUS_ERR_CRC;
+                            response_sequence <= pending_sequence;
                         end else if ((pending_frequency < 32'd100) ||
                                      (pending_frequency > 32'd50000) ||
                                      (pending_duty > 16'd1000)) begin
-                            frame_error <= 1'b1;
+                            frame_error       <= 1'b1;
+                            status_code       <= STATUS_ERR_RANGE;
+                            response_sequence <= pending_sequence;
                         end else begin
-                            frequency_hz  <= pending_frequency;
-                            duty_permille <= pending_duty;
-                            pwm_enable    <= pending_flags[0];
-                            last_sequence <= pending_sequence;
-                            config_valid  <= 1'b1;
+                            frequency_hz       <= pending_frequency;
+                            duty_permille      <= pending_duty;
+                            pwm_enable         <= pending_flags[0];
+                            last_sequence      <= pending_sequence;
+                            config_valid       <= 1'b1;
+                            status_code        <= STATUS_OK;
+                            response_sequence  <= pending_sequence;
                         end
                     end
 

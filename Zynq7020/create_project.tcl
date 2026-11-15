@@ -1,3 +1,8 @@
+# Creates the Vivado project itself: new project, RTL/constraints/testbench
+# sources added, top modules and part set. This is step 1 of 2 -- see
+# create_ps_bd.tcl for step 2 (the PS7 block design needed for standalone
+# boot) and BOOT_SETUP.md for the full flow.
+#
 # Run from a Vivado Tcl console or shell:
 #   vivado -mode batch -source create_project.tcl
 # Optional part override:
@@ -22,3 +27,10 @@ update_compile_order -fileset sim_1
 
 puts "Created project for $part_name at $project_dir"
 puts "Smart Zynq SP2 pins and its 50 MHz PL clock are already constrained."
+
+# Standalone boot (SD card or QSPI flash, as opposed to JTAG programming)
+# needs a PS7 block design to boot the PS first, which then loads this
+# bitstream into the PL. That is not required to build/simulate/program-
+# over-JTAG this project, so it is not run automatically here. Run
+# create_ps_bd.tcl next if/when you actually need standalone boot -- see
+# BOOT_SETUP.md for the full flow (Vivado through Vitis through the SD card).

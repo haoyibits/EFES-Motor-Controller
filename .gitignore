@@ -13,6 +13,7 @@
 /Software/release/
 /Software/build_log.txt
 /Zynq7020/build/
+/Zynq7020/vitis_ws/
 
 .Xil/
 *.jou
