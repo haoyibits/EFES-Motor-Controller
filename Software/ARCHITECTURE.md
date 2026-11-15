@@ -1,7 +1,7 @@
 # Application and register-driver architecture
 
 The C1 refactor keeps all register-level peripheral implementations in
-`drivers/register_base` unchanged. It separates application policy from hardware
+`drivers/mcu` and `drivers/devices` unchanged. It separates application policy from hardware
 effects so UI behavior can be tested and changed without rewriting MCU drivers.
 
 ## Dependency direction
@@ -13,10 +13,22 @@ main / event adapter
         +--> OLED UI integration
         +--> motor service / BSP
                     |
-                    +--> register drivers --> CMSIS
+                    +--> device drivers --> MCU drivers --> CMSIS
 ```
 
-`motor.c` reports protection notifications through a callback. The application
+Directories map onto these layers as follows:
+
+- `platform/` holds `main`, the event adapter, ISRs, the BSP and the motor
+  service. The motor service is split by responsibility: `motor.c` (control and
+  PWM output), `motor_protection.c` (overcurrent and auto-restart),
+  `motor_config_store.c` (flash persistence) and `motor_fpga_link.c` (UART link
+  to the FPGA).
+- `application/` holds hardware-independent policy.
+- `drivers/mcu/` holds one driver per on-chip peripheral. `drivers/devices/`
+  holds board-level devices built on top of them (SSD1309, W25Q128, button,
+  encoder) and may include `drivers/mcu/` headers, never the reverse.
+
+`motor_protection.c` reports protection notifications through a callback. The application
 adapter converts those notifications into queued application events, and only
 that adapter selects an OLED popup. The motor layer therefore has no dependency
 on menu data or the OLED UI implementation.

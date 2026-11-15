@@ -35,6 +35,24 @@
             }
         },
         {
+            "label": "固件：主机测试",
+            "type": "shell",
+            "command": "cmake",
+            "args": [
+                "--build",
+                "--preset",
+                "debug",
+                "--target",
+                "host-tests"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}/Software"
+            },
+            "dependsOn": "固件：配置 Debug",
+            "problemMatcher": [],
+            "group": "test"
+        },
+        {
             "label": "固件：下载",
             "type": "shell",
             "command": "cmake",

@@ -43,17 +43,17 @@ This is a comprehensive motor monitoring solution featuring real-time current se
 ### Core Modules
 
 #### 1. Board Support Package (BSP)
-- **Files**: `Software/inc/bsp.h`, `Software/src/bsp.c`
+- **Files**: `Software/platform/inc/bsp.h`, `Software/platform/src/bsp.c`
 - **Function**: Hardware initialization, pin configuration, system clock setup
 - **Features**: Unified hardware abstraction interface
 
 #### 2. Register-based Driver Layer
-- **Location**: `Software/drivers/register_base/`
-- **Modules**: GPIO, ADC, DMA, TIM, UART, I2C, etc.
+- **Location**: `Software/drivers/mcu/` (on-chip peripherals), `Software/drivers/devices/` (board-level devices)
+- **Modules**: GPIO, ADC, DMA, TIM, UART, I2C, SPI; SSD1309, W25Q128, button, encoder
 - **Features**: Direct register operations, no HAL dependencies
 
 #### 3. Event Processing System
-- **Files**: `Software/inc/event.h`, `Software/src/event.c`
+- **Files**: `Software/platform/inc/event.h`, `Software/platform/src/event.c`
 - **Function**: Motor control state machine, button handling, periodic monitoring
 - **Architecture**: Main loop polling with interrupt-triggered events
 
@@ -128,6 +128,16 @@ The project includes an advanced OLED UI library with comprehensive menu-driven 
 2. **Rich Graphics Engine**: Multiple font sizes, Chinese character support
 3. **Input System**: 4-button navigation with encoder support
 4. **Display Features**: 128x64 SSD1306/SH1106 OLED support
+
+## Reference Documents
+
+The ST documents below are not stored in this repository. Download them from the
+[STM32F407VG documentation page](https://www.st.com/en/microcontrollers-microprocessors/stm32f407vg.html#documentation)
+and place them in `Document/Reference_Manual/` (git-ignored):
+
+- **RM0090**: STM32F405/415, STM32F407/417, STM32F427/437 and STM32F429/439 reference manual
+- **DM00037051**: STM32F405xx / STM32F407xx datasheet
+- **AN4899**: STM32 microcontroller GPIO hardware settings and low-power consumption
 
 ## Version History
 

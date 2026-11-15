@@ -8,7 +8,7 @@ set part_name [expr {$argc > 0 ? [lindex $argv 0] : "xc7z020clg484-1"}]
 set project_dir [file join $script_dir build]
 
 create_project motor_monitor_zynq $project_dir -part $part_name -force
-set_property target_language SystemVerilog [current_project]
+set_property target_language Verilog [current_project]
 set_property simulator_language Mixed [current_project]
 
 add_files [glob [file join $script_dir rtl *.sv]]

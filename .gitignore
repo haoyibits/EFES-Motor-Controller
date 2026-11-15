@@ -8,9 +8,12 @@
 # 编译输出
 /build/
 /cmake-build-debug/
+/CLAUDE.md
 /Software/build/
 /Software/release/
+/Software/build_log.txt
 /Zynq7020/build/
+
 .Xil/
 *.jou
 *.str
@@ -31,7 +34,8 @@ Thumbs.db
 *.hex
 *.map
 
-# PDF、图片等文档不忽略（如需忽略可自行添加）
+# ST 官方手册体积大,只保留在本地,下载方式见 README
+/Document/Reference_Manual/*.pdf
 
 # CLion 相关
 cmake-build-*/

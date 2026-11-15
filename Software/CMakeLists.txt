@@ -31,33 +31,36 @@ set(linker_script_SRC
 
 # Sources are explicit so unrelated examples or generated files cannot enter firmware builds.
 set(sources_SRCS
-        ${CMAKE_SOURCE_DIR}/src/main.c
-        ${CMAKE_SOURCE_DIR}/src/bsp.c
-        ${CMAKE_SOURCE_DIR}/src/event.c
-        ${CMAKE_SOURCE_DIR}/src/irq.c
-        ${CMAKE_SOURCE_DIR}/src/motor.c
+        ${CMAKE_SOURCE_DIR}/platform/src/main.c
+        ${CMAKE_SOURCE_DIR}/platform/src/bsp.c
+        ${CMAKE_SOURCE_DIR}/platform/src/event.c
+        ${CMAKE_SOURCE_DIR}/platform/src/irq.c
+        ${CMAKE_SOURCE_DIR}/platform/src/motor.c
+        ${CMAKE_SOURCE_DIR}/platform/src/motor_config_store.c
+        ${CMAKE_SOURCE_DIR}/platform/src/motor_fpga_link.c
+        ${CMAKE_SOURCE_DIR}/platform/src/motor_protection.c
         ${CMAKE_SOURCE_DIR}/startup/startup_stm32f407vgtx.s
-        ${CMAKE_SOURCE_DIR}/communication/src/fpga_protocol.c
+        ${CMAKE_SOURCE_DIR}/communication/fpga_protocol.c
         ${CMAKE_SOURCE_DIR}/application/src/app_event_queue.c
         ${CMAKE_SOURCE_DIR}/application/src/motor_config_service.c
         ${CMAKE_SOURCE_DIR}/application/src/motor_state.c
         ${CMAKE_SOURCE_DIR}/application/src/motor_ui_model.c
         ${CMAKE_SOURCE_DIR}/application/src/ui_menu.c
-        ${CMAKE_SOURCE_DIR}/drivers/register_base/src/adc.c
-        ${CMAKE_SOURCE_DIR}/drivers/register_base/src/button.c
-        ${CMAKE_SOURCE_DIR}/drivers/register_base/src/dma.c
-        ${CMAKE_SOURCE_DIR}/drivers/register_base/src/encoder.c
-        ${CMAKE_SOURCE_DIR}/drivers/register_base/src/gpio.c
-        ${CMAKE_SOURCE_DIR}/drivers/register_base/src/i2c.c
-        ${CMAKE_SOURCE_DIR}/drivers/register_base/src/rcc.c
-        ${CMAKE_SOURCE_DIR}/drivers/register_base/src/spi.c
-        ${CMAKE_SOURCE_DIR}/drivers/register_base/src/ssd1309.c
-        ${CMAKE_SOURCE_DIR}/drivers/register_base/src/systick.c
-        ${CMAKE_SOURCE_DIR}/drivers/register_base/src/tim.c
-        ${CMAKE_SOURCE_DIR}/drivers/register_base/src/uart.c
-        ${CMAKE_SOURCE_DIR}/drivers/register_base/src/w25q128.c
-        ${CMAKE_SOURCE_DIR}/drivers/cmsis/RTT/RTT/SEGGER_RTT.c
-        ${CMAKE_SOURCE_DIR}/drivers/cmsis/RTT/RTT/SEGGER_RTT_printf.c
+        ${CMAKE_SOURCE_DIR}/drivers/mcu/src/adc.c
+        ${CMAKE_SOURCE_DIR}/drivers/mcu/src/dma.c
+        ${CMAKE_SOURCE_DIR}/drivers/mcu/src/gpio.c
+        ${CMAKE_SOURCE_DIR}/drivers/mcu/src/i2c.c
+        ${CMAKE_SOURCE_DIR}/drivers/mcu/src/rcc.c
+        ${CMAKE_SOURCE_DIR}/drivers/mcu/src/spi.c
+        ${CMAKE_SOURCE_DIR}/drivers/mcu/src/systick.c
+        ${CMAKE_SOURCE_DIR}/drivers/mcu/src/tim.c
+        ${CMAKE_SOURCE_DIR}/drivers/mcu/src/uart.c
+        ${CMAKE_SOURCE_DIR}/drivers/devices/src/button.c
+        ${CMAKE_SOURCE_DIR}/drivers/devices/src/encoder.c
+        ${CMAKE_SOURCE_DIR}/drivers/devices/src/ssd1309.c
+        ${CMAKE_SOURCE_DIR}/drivers/devices/src/w25q128.c
+        ${CMAKE_SOURCE_DIR}/drivers/segger_rtt/RTT/SEGGER_RTT.c
+        ${CMAKE_SOURCE_DIR}/drivers/segger_rtt/RTT/SEGGER_RTT_printf.c
         ${CMAKE_SOURCE_DIR}/drivers/cmsis/Device/ST/STM32F4xx/Source/Templates/system_stm32f4xx.c
         ${CMAKE_SOURCE_DIR}/drivers/oled_ui_core/Driver/Hardware_Driver/OLED_UI_Driver.c
         ${CMAKE_SOURCE_DIR}/drivers/oled_ui_core/Driver/Hardware_Driver/OLED_driver.c
@@ -68,17 +71,18 @@ set(sources_SRCS
 
 # Include directories (all compilers)
 set(include_DIRS
-        ${CMAKE_SOURCE_DIR}/inc
+        ${CMAKE_SOURCE_DIR}/platform/inc
         ${CMAKE_SOURCE_DIR}/application/inc
-        ${CMAKE_SOURCE_DIR}/communication/inc
-        ${CMAKE_SOURCE_DIR}/drivers/register_base/inc
+        ${CMAKE_SOURCE_DIR}/communication
+        ${CMAKE_SOURCE_DIR}/drivers/mcu/inc
+        ${CMAKE_SOURCE_DIR}/drivers/devices/inc
         ${CMAKE_SOURCE_DIR}/drivers/oled_ui_core
         ${CMAKE_SOURCE_DIR}/drivers/oled_ui_core/Driver/Hardware_Driver
         ${CMAKE_SOURCE_DIR}/drivers/oled_ui_core/Driver/Software_Driver
         ${CMAKE_SOURCE_DIR}/drivers/oled_ui_core/OLED_UI
         ${CMAKE_SOURCE_DIR}/drivers/cmsis/Include
-        ${CMAKE_SOURCE_DIR}/drivers/cmsis/RTT/RTT
-        ${CMAKE_SOURCE_DIR}/drivers/cmsis/RTT/Config
+        ${CMAKE_SOURCE_DIR}/drivers/segger_rtt/RTT
+        ${CMAKE_SOURCE_DIR}/drivers/segger_rtt/Config
         ${CMAKE_SOURCE_DIR}/drivers/cmsis/Device/ST/STM32F4xx/Include
 )
 
@@ -177,3 +181,13 @@ if(OPENOCD_EXECUTABLE)
 else()
     message(STATUS "OpenOCD not found: flash and erase targets are disabled")
 endif()
+
+# Host unit tests. They are a separate CMake project (tests/host) built with the
+# host compiler, so the cross toolchain used above does not apply to them.
+add_custom_target(host-tests
+    COMMAND ${CMAKE_COMMAND} -S ${CMAKE_SOURCE_DIR}/tests/host -B ${CMAKE_SOURCE_DIR}/build/host-tests
+    COMMAND ${CMAKE_COMMAND} --build ${CMAKE_SOURCE_DIR}/build/host-tests
+    COMMAND ${CMAKE_CTEST_COMMAND} --test-dir ${CMAKE_SOURCE_DIR}/build/host-tests --output-on-failure
+    USES_TERMINAL
+    COMMENT "Building and running host unit tests"
+)
