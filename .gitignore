@@ -14,6 +14,7 @@
 /Software/build_log.txt
 /Zynq7020/build/
 /Zynq7020/vitis_ws/
+/Document/Report/build/
 
 .Xil/
 *.jou

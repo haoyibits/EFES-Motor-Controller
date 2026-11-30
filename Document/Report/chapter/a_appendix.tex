@@ -1,0 +1,70 @@
+\appendix
+
+\clearpage
+\section{Pin Assignment}
+\label{app:pinout}
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabular}{@{}lll@{}}
+        \toprule
+        \textbf{Function} & \textbf{Peripheral} & \textbf{Pins} \\
+        \midrule
+        Buttons Up / Down / Return / Enter & GPIO, active low, pull-up & PE9 / PE10 / PE11 / PE12 \\
+        Motor direction P / M              & GPIO output               & PB0 / PB1 \\
+        Motor enable                       & GPIO output               & PE7 \\
+        Motor PWM                          & TIM3\_CH1                 & PB4 \\
+        Encoder A / B                      & TIM4\_CH1 / TIM4\_CH2     & PD12 / PD13 \\
+        Current sense                      & ADC1\_IN0, DMA2 stream 0  & PA0 \\
+        OLED SCL / SDA                     & I2C1                      & PB6 / PB7 \\
+        Flash SCK / MISO / MOSI / CS       & SPI1                      & PA5 / PA6 / PA7 / PA4 \\
+        FPGA link TX / RX                  & USART2                    & PD5 / PD6 \\
+        Test LED                           & GPIO output               & PB2 \\
+        \bottomrule
+    \end{tabular}
+    \caption{Pin assignment of the microcontroller.}
+    \label{tab:pinout}
+\end{table}
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabular}{@{}lll@{}}
+        \toprule
+        \textbf{Signal} & \textbf{FPGA pin} & \textbf{Board connection} \\
+        \midrule
+        \SI{50}{\mega\hertz} clock & M19 & on-board oscillator \\
+        Reset, active low          & K21 & push button KEY1 \\
+        UART receive               & U22 & J6 pin 1, from PD5 \\
+        UART transmit              & T22 & J6 pin 2, to PD6 \\
+        PWM output                 & W22 & J6 pin 3, to the motor driver \\
+        Link activity LED          & P20 & on-board LED1 \\
+        Link error LED             & P21 & on-board LED2 \\
+        \bottomrule
+    \end{tabular}
+    \caption{Pin assignment of the FPGA (Smart Zynq SP2 board).}
+    \label{tab:fpga-pinout}
+\end{table}
+
+\clearpage
+\section{Schematic}
+\label{app:schematic}
+
+Figure~\ref{fig:schematic-full} reproduces the schematic of the carrier board at full page size.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[angle=90, width=0.93\textwidth]{../PCB/schemetic.pdf}
+    \caption{Schematic of the carrier board, full page.}
+    \label{fig:schematic-full}
+\end{figure}
+
+\clearpage
+\section{Source Code}
+\label{app:source}
+% 仓库里有 ../Photo/QRcode_github.png, 但我没法确认它指向的是不是这个仓库, 所以没有插入.
+%   确认后可以加: \includegraphics[width=0.25\textwidth]{../Photo/QRcode_github.png}
+
+The complete source code of the firmware and of the FPGA design is available
+at \url{https://github.com/haoyibits/EFES-Motor-Controller}.

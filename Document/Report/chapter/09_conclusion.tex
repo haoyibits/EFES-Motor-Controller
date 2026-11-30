@@ -1,0 +1,64 @@
+\section{Conclusion}
+\label{sec:conclusion}
+
+\subsection{Summary}
+% 还缺: 实测达成的指标 (PWM 精度, 保护响应时间等), 等第 8 章的测量补齐后加一段.
+
+The project progressed from a breadboard prototype built with vendor HAL code
+to a custom carrier board running firmware written entirely at register level.
+The final system drives a DC gear motor in open-loop PWM, closed-loop PID
+speed, or closed-loop PID position mode, with the PWM waveform generated
+either by an on-chip timer or by a Zynq-7020 FPGA. It protects the motor
+against overcurrent using a state-dependent threshold and automatic restart,
+measures speed and displacement with a hardware quadrature encoder, renders
+real-time PID response curves on an OLED display, and persists its validated
+configuration in external SPI flash.
+
+Each topic of the course is covered by a component engineered specifically for
+this project rather than treated as a black box: the flash driver enforces the
+erase, page-boundary and write-enable rules of NOR memory; the FPGA design
+implements a UART receiver, a CRC-checked frame parser and an NCO-based PWM
+generator in SystemVerilog; three serial buses carry system communication,
+including a custom CRC-protected protocol; all peripheral drivers are written
+directly from the reference manual with bounded polling; motor current is
+acquired by the ADC via circular DMA with double-buffer averaging; and the
+H-bridge power stage operates under closed-loop PID and overcurrent supervision.
+
+\todo[Add the measured figures of merit once Section~\ref{sec:results} is complete]
+
+\subsection{Known Limitations}
+% 这几条都是从代码里核实过的现状. 如果之后修掉了某一条, 记得从这里删掉.
+
+\begin{itemize}[nosep]
+    \item \textbf{Manual PID tuning and fixed loop rate.} The speed and
+          position PID loops run at the \SI{100}{\milli\second} encoder
+          period and rely on manual gain tuning via the OLED menu rather than
+          an automated identification or auto-tuning routine.
+    \item \textbf{FPGA responses.} The microcontroller does not yet parse the
+          ACK and NACK frames returned by the FPGA, so a rejected request is
+          not detected in firmware.
+    \item \textbf{Clock source.} The system runs from the internal RC
+          oscillator. The external crystal is supported by the clock driver
+          but has not been validated on the board.
+    \item \textbf{Blocking start-up boost.} In open-loop PWM mode, the delay
+          between the boosted and the requested duty cycle is a busy-wait loop
+          of about \SI{100}{\milli\second}, during which the main loop --- and
+          therefore the current check --- does not run.
+    \item \textbf{Thresholds in ADC counts.} The overcurrent thresholds are
+          compile-time constants expressed in ADC counts and cannot be
+          changed from the menu.
+    \item \textbf{No wear levelling.} The configuration is always written to
+          the same flash sector. With one erase per confirmed change this is
+          far from the endurance limit, but it would not suit a value that
+          is saved frequently.
+\end{itemize}
+
+\subsection{Future Work}
+
+The natural next steps follow directly from the limitations above: parsing the
+FPGA response frames and retransmitting rejected or unacknowledged requests;
+validating the external crystal oscillator; replacing the busy-wait of the
+open-loop start-up boost with a software timer; expressing the overcurrent
+thresholds in amperes so they can be edited from the menu; and adding an
+automated PID tuning or higher-rate control option for faster-responding
+motors.

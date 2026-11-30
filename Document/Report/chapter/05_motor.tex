@@ -1,0 +1,258 @@
+\section{Motor Control and Protection}
+\label{sec:motor}
+
+\subsection{PWM Generation}
+
+The configuration field \emph{output source} selects who generates the PWM
+signal: nobody (motor disabled), the microcontroller, or the FPGA
+(Section~\ref{sec:fpga}).
+
+When the microcontroller is selected, TIM3 generates the signal on channel~1
+(PB4) in PWM mode~1. With a timer clock of
+$f_\mathrm{TIM} = \SI{84}{\mega\hertz}$, the frequency and the duty cycle are
+\begin{equation}
+    f_\mathrm{PWM} = \frac{f_\mathrm{TIM}}{(\mathrm{PSC}+1)(\mathrm{ARR}+1)} ,
+    \qquad
+    D = \frac{\mathrm{CCR1}}{\mathrm{ARR}+1} .
+\end{equation}
+The firmware starts with a prescaler division of one and doubles it until the
+period fits the \num{16}-bit auto-reload register. This keeps the period as
+long as possible, and therefore the duty-cycle resolution as fine as possible,
+at every frequency. Table~\ref{tab:pwm-values} shows the resulting values.
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabular}{@{}rrrr@{}}
+        \toprule
+        \textbf{Frequency} & \textbf{Prescaler division} & \textbf{Period (counts)} & \textbf{Duty resolution} \\
+        \midrule
+        \SI{100}{\hertz}       & 16 & \num{52500} & \SI{0.002}{\percent} \\
+        \SI{1}{\kilo\hertz}    &  2 & \num{42000} & \SI{0.002}{\percent} \\
+        \SI{10}{\kilo\hertz}   &  1 & \num{8400}  & \SI{0.012}{\percent} \\
+        \SI{20}{\kilo\hertz}   &  1 & \num{4200}  & \SI{0.024}{\percent} \\
+        \SI{50}{\kilo\hertz}   &  1 & \num{1680}  & \SI{0.060}{\percent} \\
+        \bottomrule
+    \end{tabular}
+    \caption{Timer settings computed by the firmware over the supported frequency range.}
+    \label{tab:pwm-values}
+\end{table}
+
+The output is reconfigured with the motor disabled, to avoid glitches on the
+driver input: the enable pin is driven low, the timer is stopped and
+reprogrammed, an update event loads the new values, and only then is the
+motor enabled again.
+
+\paragraph{Start-up boost.} A brushed motor requires more torque to overcome
+static friction than to remain spinning. In open-loop PWM mode, if the
+requested duty cycle is non-zero and below \SI{70}{\percent}, the firmware
+starts the motor at \SI{85}{\percent} and reduces the duty cycle to the
+requested value after a short delay. In closed-loop PID modes the boost is
+bypassed so that the controller ramps the duty cycle smoothly from zero.
+
+\subsection{Speed Measurement}
+
+TIM4 counts the encoder edges in hardware, so no pulse is lost regardless of
+what the main loop is doing. Every \SI{100}{\milli\second} the firmware reads
+the counter and computes the difference $\Delta$ from the previous reading.
+The counter is \num{16} bits wide and wraps around; the difference is
+corrected by adding or subtracting \num{65536} when its magnitude exceeds half
+the counter range. The corrected difference is accumulated into a \num{32}-bit
+position and converted into a speed:
+\begin{equation}
+    n = \frac{\Delta \cdot \num{60000}}{N_\mathrm{rev} \cdot \Delta t}
+    \quad [\si{rpm}] ,
+\end{equation}
+where $N_\mathrm{rev} = \num{4680}$ counts per revolution of the output shaft
+and $\Delta t$ is the measured interval in milliseconds. The sign of $\Delta$
+gives the direction of rotation; when no movement is measured the direction
+is reported as zero.
+
+The wrap-around correction is valid as long as the counter moves by less than
+half its range between two readings, that is \num{32768} counts in
+\SI{100}{\milli\second}, or about \SI{4200}{rpm} at the output shaft. This is
+far above the speed of a 1:90 gear motor.
+
+\subsection{Closed-Loop PID Control}
+\label{sec:pid-control}
+
+In addition to open-loop PWM (\code{MOTOR\_CONTROL\_MODE\_PWM}), the firmware
+provides two closed-loop modes built on top of the quadrature encoder
+feedback: constant-speed control (\code{MOTOR\_CONTROL\_MODE\_PID\_SPEED}) and
+fixed-distance, or angular-position, control
+(\code{MOTOR\_CONTROL\_MODE\_PID\_POSITION}). Both modes share a
+hardware-independent positional PID controller module
+(\code{pid\_controller.c}) executed every \SI{100}{\milli\second} inside the
+encoder task.
+
+\paragraph{Control law.} At each discrete step $k$, given a target setpoint
+$r[k]$ and a measured feedback value $y[k]$, the controller computes the error
+$e[k] = r[k] - y[k]$ and produces the control output
+\begin{equation}
+    u[k] = K_p \, e[k] + K_i \, I[k] + K_d \bigl(e[k] - e[k-1]\bigr) ,
+    \qquad
+    I[k] = \operatorname{clamp}\!\bigl(I[k-1] + e[k],\; I_{\min},\; I_{\max}\bigr) ,
+    \label{eq:pid-law}
+\end{equation}
+saturated to $[u_{\min}, u_{\max}]$. On the first step after a reset, the
+derivative term is forced to zero to prevent an initial derivative kick.
+Clamping the cumulative error $I[k]$ provides anti-windup protection whenever
+the PWM output saturates. Figure~\ref{fig:pid-loop} illustrates the closed-loop
+signal flow.
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+        font=\small,
+        block/.style={draw, rounded corners=2pt, minimum width=2.2cm,
+                      minimum height=0.95cm, align=center},
+        sum/.style={draw, circle, inner sep=1pt, minimum size=0.55cm},
+        line/.style={-{Latex}, semithick},
+        lbl/.style={font=\scriptsize}
+    ]
+        \node[sum] (sum) {$\Sigma$};
+        \node[block, right=0.8cm of sum] (pid) {Positional PID\\$K_p, K_i, K_d$};
+        \node[block, right=0.9cm of pid] (pwm) {Duty \& Dir\\TIM3 / FPGA};
+        \node[block, right=0.9cm of pwm] (plant) {DC Motor\\\& Encoder};
+        \node[block, below=0.85cm of pid] (trace) {64-sample\\Trace Buffer};
+        \node[block, right=0.9cm of trace] (oled) {OLED Live\\PID Curve};
+
+        \draw[line] ([xshift=-1.3cm]sum.west) -- node[lbl, above] {Target $r[k]$} node[lbl, pos=0.88, above] {$+$} (sum.west);
+        \draw[line] (sum) -- node[lbl, above] {$e[k]$} (pid);
+        \draw[line] (pid) -- node[lbl, above] {$u[k]$} (pwm);
+        \draw[line] (pwm) -- (plant);
+        \draw[line] (plant.east) -- ++(0.5,0) |- ([yshift=-1.95cm]sum.south) -| node[lbl, pos=0.93, left] {$-$} (sum.south);
+        \draw[line] (plant.south) |- (trace.east |- trace.north);
+        \draw[line] (trace) -- (oled);
+    \end{tikzpicture}
+    \caption{Closed-loop PID control architecture and real-time OLED telemetry path.}
+    \label{fig:pid-loop}
+\end{figure}
+
+\paragraph{Non-blocking duty update.} Reconfiguring TIM3 via
+\code{motor\_pwm\_config()} disables the motor and resets the timer, which is
+unsuitable inside a \SI{100}{\milli\second} control loop. Instead, the PID
+update adjusts the output through a lightweight helper
+(\code{motor\_set\_pwm\_duty()}) that writes \code{TIM3->CCR1} directly when
+the STM32 generates the PWM, or transmits an updated \code{SET\_PWM} frame when
+the FPGA is selected.
+
+\paragraph{Constant-speed mode.} The target speed in revolutions per minute is
+computed from the menu percentage as
+$r_\mathrm{rpm} = n_{\max} \cdot p_\mathrm{target} / 100$. The feedback is the
+magnitude of the encoder speed $|n|$ so that the speed loop regulates
+consistently for both clockwise and counter-clockwise selections. The output is
+clamped to \SIrange{0}{100}{\percent} duty cycle. When the target speed is set
+to zero, the integrator is cleared and the duty cycle is driven to
+\SI{0}{\percent}.
+
+\paragraph{Fixed-distance (position) mode.} When the controller enters position
+mode or a new target distance is confirmed, the current accumulated encoder
+count $C_0$ is captured as the origin. At every control step the relative
+angular displacement in revolutions is
+\begin{equation}
+    \theta[k] = \frac{C[k] - C_0}{N_\mathrm{rev}} ,
+    \qquad
+    N_\mathrm{rev} = \num{4680} ,
+\end{equation}
+with the target signed according to the selected direction ($\pm\theta_\mathrm{target}$).
+The position PID output is bidirectional in \SIrange{-100}{100}{\percent}: its
+sign selects the H-bridge direction pins (\code{AIN1}/\code{AIN2}) to correct
+overshoot automatically, while its magnitude sets the PWM duty cycle. A
+deadband of $\pm\SI{0.01}{rev}$ (about \num{47} encoder counts, or
+\SI{3.6}{\degree}) pauses integration and commands \SI{0}{\percent} duty once
+the shaft settles on target, avoiding steady-state hunting.
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabular}{@{}lrrrrrr@{}}
+        \toprule
+        \textbf{Mode} & \textbf{Default $K_p$} & \textbf{Default $K_i$} & \textbf{Default $K_d$} & \textbf{Output limit} & \textbf{Integral limit} & \textbf{Deadband} \\
+        \midrule
+        PID Speed    & \num{0.05}  & \num{0.01} & \num{0.00}  & \SIrange{0}{100}{\percent}    & $\pm\num{10000}$ & \num{0} \\
+        PID Position & \num{40.0}  & \num{0.05} & \num{15.0}  & \SIrange{-100}{100}{\percent} & $\pm\num{200}$   & \SI{0.01}{rev} \\
+        \bottomrule
+    \end{tabular}
+    \caption{Default parameters and limits of the speed and position PID controllers.}
+    \label{tab:pid-defaults}
+\end{table}
+
+Table~\ref{tab:pid-defaults} summarises the default gains and limits. All gains
+can be tuned live from the OLED menu without restarting the motor, and an
+emergency shutdown or overcurrent fault resets both controllers and their
+integrators so that accumulated error never carries over into a restart.
+
+\subsection{Overcurrent Protection}
+
+The protection has to distinguish the inrush current of a starting motor,
+which is high but expected, from a stalled or shorted motor. It therefore
+depends on the state of the motor, which follows the state machine of
+Figure~\ref{fig:motor-states}.
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+        font=\small,
+        state/.style={draw, rounded corners=8pt, minimum width=2.6cm,
+                      minimum height=1.1cm, align=center},
+        line/.style={-{Latex}, semithick},
+        lbl/.style={font=\scriptsize, align=center}
+    ]
+        \node[state] (stop) {STOPPED};
+        \node[state, right=3.4cm of stop] (start) {STARTING\\threshold 3800};
+        \node[state, right=3.4cm of start] (run) {RUNNING\\threshold 3200};
+
+        \draw[line] (stop) -- node[lbl, above] {motor enabled} (start);
+        \draw[line] (start) -- node[lbl, above] {\SI{2}{\second} elapsed} (run);
+        \draw[line] (start.south) -- ++(0,-0.9) -| node[lbl, pos=0.25, below] {overcurrent or stop} (stop.south);
+        \draw[line] (run.north) -- ++(0,0.9) -| node[lbl, pos=0.25, above] {overcurrent or stop} (stop.north);
+    \end{tikzpicture}
+    \caption{Motor state machine and the current threshold used in each state (ADC counts).}
+    \label{fig:motor-states}
+\end{figure}
+
+When the motor is enabled it enters the STARTING state, in which the current
+is compared with the higher threshold of \num{3800} counts
+(\SI{98.8}{\milli\ampere}, Table~\ref{tab:thresholds}). After
+\SI{2}{\second} the state becomes RUNNING and the threshold is lowered to
+\num{3200} counts (\SI{83.2}{\milli\ampere}). The state machine contains no hardware access and uses
+wrap-safe time arithmetic, so it is tested on the host
+(Section~\ref{sec:host-tests}).
+
+\paragraph{Detection.} Every millisecond, if a new averaged current value is
+available, it is compared with the threshold of the current state. The
+quantity compared is the mean of \num{100} consecutive samples
+(Section~\ref{sec:adc-dma}), so a single noisy sample or a switching spike
+cannot trip the protection. When the average exceeds the threshold, the
+firmware immediately drives the enable pin and both direction pins low, and
+the state returns to STOPPED. Since the driver enable is a GPIO of the
+microcontroller, this works identically when the PWM is generated by the
+FPGA. As a second safeguard, a counter of consecutive readings above the
+threshold forces the same shutdown when it reaches three.
+
+The time between the current crossing the threshold and the motor being
+disabled is bounded by the averaging window (\SI{190}{\micro\second}), the
+scheduling period (\SI{1}{\milli\second}) and the longest handler that can
+delay the main loop, which is the rendering of one display frame.
+
+\paragraph{Automatic restart.} After a fault the firmware can try to restart
+the motor on its own. If automatic restart is enabled and the number of
+attempts is below the configured maximum, a restart is scheduled after the
+configured delay (\SIrange{1}{60}{\second}); when the delay expires the
+attempt counter is incremented and the stored configuration is applied again,
+which restarts the motor through the STARTING state. The attempt counter is
+cleared after the motor has run for \SI{10}{\second} without a fault, so that
+isolated faults far apart in time are not added together.
+
+When the maximum number of attempts (\numrange{1}{10}) is reached, the motor
+stays off and the decision is handed to the user: a menu offers to retry,
+which clears the counter and restarts the motor, or to cancel, which sets the
+output source to \emph{disabled} and stores this choice in flash, so the motor
+also stays off after the next power-up.
+
+\paragraph{Notifications.} The three events --- fault detected, restart in
+progress, maximum attempts reached --- are reported through a callback and
+appear on the display as popups. The protection, the automatic restart, its
+delay and the maximum number of attempts can all be changed from the
+\emph{Overcurrent Protection} menu.

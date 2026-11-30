@@ -1,0 +1,106 @@
+\section{Introduction}
+\label{sec:introduction}
+
+\subsection{Project Goal}
+
+This project implements a monitor and closed-loop controller for a brushed DC
+gear motor, built around an STM32F407VGT6 microcontroller on a custom carrier
+board. The system drives the motor through an H-bridge using either open-loop
+PWM of configurable frequency (\SI{100}{\hertz} to \SI{50}{\kilo\hertz}) and
+duty cycle, or closed-loop positional PID control for both constant-speed and
+fixed-distance (position) operation. It continuously monitors motor current to
+protect the motor and driver against overcurrent, reads a quadrature encoder
+for speed and angular-position feedback, and persists its configuration in an
+external SPI flash memory across power cycles. All parameters are edited on a
+\num{128}$\times$\num{64} OLED display with four push buttons, which also
+renders real-time PID response curves during operation.
+
+The PWM signal can be generated in two ways, selectable from the menu: locally
+by a timer of the microcontroller, or by a Zynq-7020 FPGA that receives the
+PWM parameters from the microcontroller over a UART link with a custom,
+CRC-protected frame protocol.
+
+The firmware is written in C11 at register level. It uses neither the ST HAL
+nor the LL library: every peripheral driver in the final firmware was written
+for this project from the reference manual.
+
+\subsection{Course Topic Coverage}
+
+The report follows the engineering flow of the project rather than the list of
+course topics. Table~\ref{tab:topic-coverage} maps each topic of the course to
+the part of the project that covers it and to the section where it is
+described.
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabular}{@{}p{0.24\textwidth}p{0.50\textwidth}p{0.18\textwidth}@{}}
+        \toprule
+        \textbf{Course topic} & \textbf{In this project} & \textbf{Section} \\
+        \midrule
+        Memories &
+        W25Q128 external SPI flash with a self-written driver; configuration
+        record protected by a magic number and a checksum &
+        \ref{sec:config-ui} \\
+        Programmable Logic Devices &
+        Zynq-7020 PL in SystemVerilog: UART receiver, frame parser and PWM
+        generator &
+        \ref{sec:fpga} \\
+        Interconnections &
+        UART with a custom CRC-protected frame, SPI (flash), I\textsuperscript{2}C (OLED) &
+        \ref{sec:firmware}, \ref{sec:fpga} \\
+        Processor peripherals &
+        All peripherals programmed at register level, without HAL or LL:
+        TIM, ADC, DMA, SPI, I\textsuperscript{2}C, USART &
+        \ref{sec:firmware} \\
+        AD and DA conversion &
+        ADC1 with circular DMA for motor current sensing, half-buffer
+        averaging &
+        \ref{sec:hardware}, \ref{sec:firmware}, \ref{sec:motor} \\
+        Power management &
+        Motor driver stage: open-loop PWM, closed-loop PID speed and position
+        control, direction and enable control, overcurrent protection &
+        \ref{sec:hardware}, \ref{sec:motor} \\
+        \bottomrule
+    \end{tabular}
+    \caption{Course topics and where they are covered in this project.}
+    \label{tab:topic-coverage}
+\end{table}
+
+\subsection{Development Flow}
+
+The project was developed in four stages, each one replacing a ready-made part
+of the previous stage with a part designed for this project:
+
+\begin{enumerate}[nosep]
+    \item \textbf{Breadboard prototype.} The circuit was first assembled on a
+          breadboard from off-the-shelf modules and programmed with the ST HAL,
+          to check that the basic functions work
+          (Section~\ref{sec:prototype}).
+    \item \textbf{Custom PCB.} A schematic and a PCB were designed from the
+          validated prototype (Section~\ref{sec:hardware}).
+    \item \textbf{Board bring-up.} The same HAL-based firmware was run on the
+          PCB to validate the hardware independently of the new software.
+    \item \textbf{Register-level firmware.} The HAL was replaced by
+          self-written register-level drivers, and the application layer, the
+          user interface and the FPGA link were built on top of them
+          (Sections~\ref{sec:firmware} to~\ref{sec:config-ui}).
+\end{enumerate}
+
+Validating the hardware with known-good vendor code before writing the drivers
+meant that, during the last stage, a fault could be attributed to the new
+software and not to the board.
+
+\subsection{Report Structure}
+
+Section~\ref{sec:prototype} describes the breadboard prototype.
+Section~\ref{sec:hardware} presents the hardware design: the functional blocks,
+the custom PCB and its bring-up. Section~\ref{sec:firmware} details the
+firmware architecture, the register-level drivers, the ADC--DMA acquisition
+pipeline and task scheduling. Section~\ref{sec:motor} covers PWM generation,
+encoder feedback, closed-loop speed and position PID control, and overcurrent
+protection. Section~\ref{sec:fpga} describes the FPGA design and the serial
+frame protocol. Section~\ref{sec:config-ui} covers the external flash memory,
+transactional configuration storage, the OLED menu and real-time PID curve
+plotting. Section~\ref{sec:results} presents the verification results and
+Section~\ref{sec:conclusion} concludes the report.

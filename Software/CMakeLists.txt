@@ -45,6 +45,7 @@ set(sources_SRCS
         ${CMAKE_SOURCE_DIR}/application/src/motor_config_service.c
         ${CMAKE_SOURCE_DIR}/application/src/motor_state.c
         ${CMAKE_SOURCE_DIR}/application/src/motor_ui_model.c
+        ${CMAKE_SOURCE_DIR}/application/src/pid_controller.c
         ${CMAKE_SOURCE_DIR}/application/src/ui_menu.c
         ${CMAKE_SOURCE_DIR}/drivers/mcu/src/adc.c
         ${CMAKE_SOURCE_DIR}/drivers/mcu/src/dma.c

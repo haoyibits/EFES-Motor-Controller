@@ -1,0 +1,133 @@
+\section{Testing and Results}
+\label{sec:results}
+
+\subsection{Host Unit Tests}
+\label{sec:host-tests}
+
+The parts of the firmware that do not depend on the hardware are tested on
+the development PC. The tests are plain C programs with assertions, compiled
+with the host compiler from the same source files as the firmware and run
+through CTest. Table~\ref{tab:host-tests} lists them; all four pass.
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabular}{@{}lp{0.68\textwidth}@{}}
+        \toprule
+        \textbf{Test} & \textbf{What it checks} \\
+        \midrule
+        \code{test\_app\_core} &
+        Event queue: first-in first-out order, refusal of a push when full,
+        overflow counter. Motor state machine: STOPPED, STARTING and RUNNING
+        transitions, threshold switching, and a start-up window that spans
+        the wrap-around of the \num{32}-bit millisecond counter \\
+        \code{test\_fpga\_protocol} &
+        Frame encoder: every byte of the reference frame (\SI{20}{\kilo\hertz},
+        \SI{37.5}{\percent}, sequence \code{2A}), CRC value \code{0xC271},
+        refusal of a frequency or duty cycle out of range \\
+        \code{test\_encoder} &
+        Encoder driver: counter wrap-around in both directions, accumulated
+        position, speed in rpm, direction equal to zero without movement \\
+        \code{test\_pid\_controller} &
+        Positional PID controller: exact P+I+D formula, output saturation and
+        integral anti-windup, deadband and reset behaviour, closed-loop speed
+        and bidirectional position convergence on simulated plants, and
+        \num{64}-sample trace ring-buffer wrap-around and Y-axis auto-scaling \\
+        \bottomrule
+    \end{tabular}
+    \caption{Host unit tests.}
+    \label{tab:host-tests}
+\end{table}
+
+The encoder test runs the real register-level driver, not a model of it: the
+driver receives a pointer to the timer, and the test passes a
+\code{TIM\_TypeDef} structure allocated on the stack instead of the address of
+TIM4. The test then writes the counter field of this structure to simulate
+rotation, and reads back the registers that the driver has configured. The
+reference frame of the protocol test is the same one used by the testbench of
+the FPGA (Section~\ref{sec:fpga}), which ties the two implementations of the
+protocol to a common vector.
+
+\subsection{PWM Output}
+% 写什么: 示波器实测 PB4 (STM32) 和 FPGA 输出的波形, 设定值对比实测的频率和占空比.
+\todo[Add oscilloscope captures of the PWM output and a table of set versus measured frequency and duty cycle]
+
+\subsection{Current Measurement and Overcurrent Protection}
+\label{sec:results-current}
+% 写什么: 电流测量精度 (对比万用表), 过流触发的响应时间, 触发时的波形.
+% 下面两张图是仓库里已有的 MATLAB 频谱图. 采集条件 (怎么导出的原始 ADC 数据,
+%   采样率, 点数, 电机负载) 和对谱线的解释需要你补充.
+
+Figures~\ref{fig:spectrum-50} and~\ref{fig:spectrum-80} show the frequency
+spectrum of the raw ADC samples of the current signal, before averaging, with
+the motor driven at \SI{20}{\kilo\hertz} and a duty cycle of
+\SI{50}{\percent} and \SI{80}{\percent}. Besides the low-frequency component
+that carries the average current, the spectra contain narrow lines at
+multiples of \SI{40}{\kilo\hertz}: at \SI{40}{\kilo\hertz},
+\SI{120}{\kilo\hertz} and \SI{200}{\kilo\hertz} for a duty cycle of
+\SI{50}{\percent}, with additional lines at \SI{80}{\kilo\hertz} and
+\SI{160}{\kilo\hertz} for \SI{80}{\percent}. All these lines fall on multiples of twice
+the PWM frequency, which points to the switching of the driver as their
+origin. This high-frequency content is the reason why the protection compares
+an average of \num{100} samples, and not single samples, with the threshold.
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}{0.49\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{../Chart/20kHz_50.pdf}
+        \caption{Duty cycle \SI{50}{\percent}.}
+        \label{fig:spectrum-50}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.49\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{../Chart/20kHz_80.pdf}
+        \caption{Duty cycle \SI{80}{\percent}.}
+        \label{fig:spectrum-80}
+    \end{subfigure}
+    \caption{Spectrum of the sampled current signal with a \SI{20}{\kilo\hertz} PWM.}
+    \label{fig:spectrum}
+\end{figure}
+
+\todo[Describe how the samples were acquired and explain the position of the spectral lines; add the measured accuracy of the current reading and the measured reaction time of the protection]
+
+\subsection{Speed Measurement and Control}
+% 写什么: 编码器测速精度 (对比转速表或示波器测编码器频率), PID 阶跃响应 (如果实现了).
+\todo
+
+\subsection{FPGA Link}
+% 写什么: FPGA 输出 PWM 的实测波形, 逻辑分析仪抓到的请求帧和响应帧.
+\todo
+
+\subsection{Hardware Validation Checklist}
+% 写什么: 在最后一列填每项的结果 (Pass / Fail / Not tested) 和日期.
+
+Changes that touch the drivers, the protection or the storage are validated
+on the board with the checklist of Table~\ref{tab:checklist}.
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabular}{@{}rp{0.72\textwidth}l@{}}
+        \toprule
+        \textbf{No.} & \textbf{Test} & \textbf{Result} \\
+        \midrule
+        1  & Boot with valid and with erased flash; the motor must stay disabled & \\
+        2  & Navigate to the PWM Control, PID Speed Control and PID Position menus; verify the inline and full-screen PID curves & \\
+        3  & For each value window: Up and Down, commit with Enter, cancel with Return, cancel by timeout & \\
+        4  & Set a restart delay above \SI{32767}{\milli\second} and reboot; the value must persist & \\
+        5  & Select the Disabled, STM32 and FPGA sources; check enable and direction & \\
+        6  & Cause an overcurrent; check the fault, restart and maximum-attempts notifications & \\
+        7  & Hold each button; check debounce, repeat rate and responsiveness & \\
+        8  & Disconnect the display and the flash separately; the system must start and stay responsive & \\
+        9  & Force a stuck I2C bus (SDA low); check the recovery clock pulses & \\
+        10 & Turn the encoder through the counter wrap-around in both directions; check the speed & \\
+        11 & Test the HSI and the HSE clock configuration & \\
+        \bottomrule
+    \end{tabular}
+    \caption{Hardware validation checklist.}
+    \label{tab:checklist}
+\end{table}
+
+\todo[Fill in the result column]

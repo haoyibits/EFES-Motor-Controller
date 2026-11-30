@@ -15,11 +15,57 @@
 
 #include "bsp.h"
 #include "motor_fpga_link.h"
+#include "pid_controller.h"
 #include "systick.h"
 #include "SEGGER_RTT.h"
 
+#include <math.h>
+
 /* External motor encoder handle - defined in event.c */
 extern Encoder_HandleTypeDef motor_encoder;
+
+/* Closed-loop PID controller instances */
+static PID_Controller_t speed_pid;
+static PID_Controller_t position_pid;
+static PID_Trace_t motor_pid_trace;
+static int32_t position_start_count = 0;
+static uint8_t pid_initialized = 0U;
+static int8_t applied_direction = -1;
+
+#define SPEED_PID_INTEGRAL_LIMIT    10000.0f
+#define POSITION_PID_INTEGRAL_LIMIT 200.0f
+#define POSITION_PID_DEADBAND_REVS  0.01f
+
+static void motor_pid_ensure_init(void)
+{
+    if (pid_initialized != 0U) {
+        return;
+    }
+
+    pid_controller_init(&speed_pid,
+                        motor_config.speed_pid_kp,
+                        motor_config.speed_pid_ki,
+                        motor_config.speed_pid_kd,
+                        0.0f,
+                        100.0f);
+    pid_controller_set_integral_limits(&speed_pid,
+                                       -SPEED_PID_INTEGRAL_LIMIT,
+                                       SPEED_PID_INTEGRAL_LIMIT);
+
+    pid_controller_init(&position_pid,
+                        motor_config.pos_pid_kp,
+                        motor_config.pos_pid_ki,
+                        motor_config.pos_pid_kd,
+                        -100.0f,
+                        100.0f);
+    pid_controller_set_integral_limits(&position_pid,
+                                       -POSITION_PID_INTEGRAL_LIMIT,
+                                       POSITION_PID_INTEGRAL_LIMIT);
+    pid_controller_set_deadband(&position_pid, POSITION_PID_DEADBAND_REVS);
+    pid_trace_reset(&motor_pid_trace);
+
+    pid_initialized = 1U;
+}
 
 /* Motor current monitor state */
 Motor_Current_Monitor_t motor_monitor = {
@@ -96,9 +142,11 @@ void motor_set_direction(uint8_t direction)
     if (direction) {
         gpio_write(MOTOR_P_PORT, MOTOR_P_PIN, 1);        /* Counter-clockwise direction */
         gpio_write(MOTOR_M_PORT, MOTOR_M_PIN, 0);
+        applied_direction = 1;
     } else {
         gpio_write(MOTOR_P_PORT, MOTOR_P_PIN, 0);        /* Clockwise direction */
         gpio_write(MOTOR_M_PORT, MOTOR_M_PIN, 1);
+        applied_direction = 0;
     }
     
     SEGGER_RTT_printf(0, "Motor direction set: %s\r\n", direction ? "Counter-clockwise" : "Clockwise");
@@ -135,6 +183,12 @@ void motor_emergency_shutdown(void)
     gpio_write(MOTOR_ENABLE_PORT, MOTOR_ENABLE_PIN, 0);  /* Disable motor */
     gpio_write(MOTOR_P_PORT, MOTOR_P_PIN, 0);            /* Stop both directions */
     gpio_write(MOTOR_M_PORT, MOTOR_M_PIN, 0);
+    applied_direction = -1;
+
+    if (pid_initialized != 0U) {
+        pid_controller_reset(&speed_pid);
+        pid_controller_reset(&position_pid);
+    }
     
     motor_state_stop(&motor_monitor, CURRENT_RUNNING_THRESHOLD);
 }
@@ -165,18 +219,25 @@ void motor_apply_config(void)
 {
     const char* source_str = (motor_config.output_source == 0) ? "Disabled" :
                             (motor_config.output_source == 1) ? "STM32" : "FPGA";
-    SEGGER_RTT_printf(0, "Applying motor config: Freq=%.1fHz, Duty=%.1f%%, Source=%s (%d)\r\n",
-                     motor_config.pwm_frequency, motor_config.pwm_duty_cycle, 
+    float initial_duty = (motor_config.motor_control_mode == MOTOR_CONTROL_MODE_PWM) ?
+                         motor_config.pwm_duty_cycle : 0.0f;
+
+    SEGGER_RTT_printf(0, "Applying motor config: Mode=%d, Freq=%.1fHz, Duty=%.1f%%, Source=%s (%d)\r\n",
+                     motor_config.motor_control_mode,
+                     motor_config.pwm_frequency, initial_duty, 
                      source_str, motor_config.output_source);
     
+    /* Reset PID state and capture current encoder count as distance reference */
+    motor_pid_reset(motor_encoder.TotalCount);
+
     /* Use unified PWM configuration function */
-    motor_pwm_config(motor_config.pwm_frequency, motor_config.pwm_duty_cycle, motor_config.output_source);
+    motor_pwm_config(motor_config.pwm_frequency, initial_duty, motor_config.output_source);
     
     /* Handle motor enable/direction for non-disabled modes */
     if (motor_config.output_source > 0) {
-        // Set motor direction (controlled by STM32 GPIO for both STM32 and FPGA PWM) */
+        /* Set motor direction (controlled by STM32 GPIO for both STM32 and FPGA PWM) */
         motor_set_direction(motor_config.motor_direction);
-        // Enable motor */
+        /* Enable motor */
         motor_start();
     } else {
         motor_emergency_shutdown();
@@ -251,9 +312,10 @@ void motor_pwm_config(float frequency, float duty_cycle, uint8_t output_source)
             
             tim_init(TIM3, &tim_init_config);
             
-            /* Use startup boost if duty cycle is low */
+            /* Use startup boost only in open-loop PWM mode for non-zero low duty */
             float startup_duty = duty_cycle;
-            if (duty_cycle < 70.0f) {
+            if ((motor_config.motor_control_mode == MOTOR_CONTROL_MODE_PWM) &&
+                (duty_cycle > 0.0f) && (duty_cycle < 70.0f)) {
                 startup_duty = 85.0f;  // Use higher duty cycle for reliable startup
                 SEGGER_RTT_printf(0, "Using startup boost: %.1f%% -> %.1f%%\r\n", duty_cycle, startup_duty);
             }
@@ -316,5 +378,113 @@ void motor_pwm_config(float frequency, float duty_cycle, uint8_t output_source)
         default:
             SEGGER_RTT_printf(0, "Invalid output source: %d\r\n", output_source);
             break;
+    }
+}
+
+void motor_set_pwm_duty(float duty_cycle)
+{
+    if (duty_cycle < 0.0f) {
+        duty_cycle = 0.0f;
+    } else if (duty_cycle > 100.0f) {
+        duty_cycle = 100.0f;
+    }
+
+    if (motor_config.output_source == 1U) {
+        uint32_t period = TIM3->ARR + 1U;
+        uint32_t pulse = (uint32_t)((duty_cycle / 100.0f) * (float)period);
+        TIM3->CCR1 = pulse;
+    } else if (motor_config.output_source == 2U) {
+        motor_send_fpga_command(motor_config.pwm_frequency, duty_cycle);
+    }
+}
+
+void motor_pid_reset(int32_t current_count)
+{
+    motor_pid_ensure_init();
+    pid_controller_set_gains(&speed_pid,
+                             motor_config.speed_pid_kp,
+                             motor_config.speed_pid_ki,
+                             motor_config.speed_pid_kd);
+    pid_controller_reset(&speed_pid);
+
+    pid_controller_set_gains(&position_pid,
+                             motor_config.pos_pid_kp,
+                             motor_config.pos_pid_ki,
+                             motor_config.pos_pid_kd);
+    pid_controller_reset(&position_pid);
+    pid_trace_reset(&motor_pid_trace);
+
+    position_start_count = current_count;
+}
+
+const PID_Trace_t *motor_pid_get_trace(void)
+{
+    return &motor_pid_trace;
+}
+
+void motor_pid_update(int32_t current_rpm, int32_t current_count)
+{
+    if ((motor_config.output_source == 0U) ||
+        (motor_protection_state.protection_fault != 0U) ||
+        (motor_monitor.state == MOTOR_STATE_STOPPED)) {
+        return;
+    }
+
+    motor_pid_ensure_init();
+
+    if (motor_config.motor_control_mode == MOTOR_CONTROL_MODE_PID_SPEED) {
+        pid_controller_set_gains(&speed_pid,
+                                 motor_config.speed_pid_kp,
+                                 motor_config.speed_pid_ki,
+                                 motor_config.speed_pid_kd);
+
+        float target_rpm = motor_config.motor_max_rpm *
+                           (motor_config.pid_target_speed_percent / 100.0f);
+        float measured_rpm = fabsf((float)current_rpm);
+        if (target_rpm <= 0.0f) {
+            pid_controller_reset(&speed_pid);
+            motor_set_pwm_duty(0.0f);
+            pid_trace_push(&motor_pid_trace, 0.0f, measured_rpm, 0.0f);
+            return;
+        }
+
+        if (applied_direction != (int8_t)motor_config.motor_direction) {
+            motor_set_direction(motor_config.motor_direction);
+        }
+
+        float duty = pid_controller_compute(&speed_pid, target_rpm, measured_rpm);
+        motor_set_pwm_duty(duty);
+        pid_trace_push(&motor_pid_trace, target_rpm, measured_rpm, duty);
+    } else if (motor_config.motor_control_mode == MOTOR_CONTROL_MODE_PID_POSITION) {
+        if (motor_encoder.CountsPerRevolution == 0U) {
+            return;
+        }
+
+        pid_controller_set_gains(&position_pid,
+                                 motor_config.pos_pid_kp,
+                                 motor_config.pos_pid_ki,
+                                 motor_config.pos_pid_kd);
+
+        float current_revs = (float)(current_count - position_start_count) /
+                             (float)motor_encoder.CountsPerRevolution;
+        float target_revs = (motor_config.motor_direction == 0U) ?
+                            motor_config.pid_target_revolutions :
+                            -motor_config.pid_target_revolutions;
+
+        float pid_out = pid_controller_compute(&position_pid, target_revs, current_revs);
+        if (pid_out > 0.0f) {
+            if (applied_direction != 0) {
+                motor_set_direction(0U);
+            }
+            motor_set_pwm_duty(pid_out);
+        } else if (pid_out < 0.0f) {
+            if (applied_direction != 1) {
+                motor_set_direction(1U);
+            }
+            motor_set_pwm_duty(-pid_out);
+        } else {
+            motor_set_pwm_duty(0.0f);
+        }
+        pid_trace_push(&motor_pid_trace, target_revs, current_revs, pid_out);
     }
 }

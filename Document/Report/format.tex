@@ -1,0 +1,126 @@
+% --------------------------------------------------
+% 语言与编码
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+
+% --------------------------------------------------
+% 页面与段落设置
+\usepackage[a4paper, margin=1in]{geometry}
+\setlength{\parskip}{0.8em}
+\setlength{\parindent}{0pt}
+
+% --------------------------------------------------
+% 字体和标题格式
+\usepackage{titlesec}
+\titleformat{\section}{\large\bfseries}{\thesection}{1em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{1em}{}
+% 每一章和每一个附录另起一页
+\newcommand{\sectionbreak}{\clearpage}
+
+% --------------------------------------------------
+% 数学与符号支持
+\usepackage{amsmath, amssymb, amsfonts}
+\usepackage{physics}
+\usepackage{mathtools}
+\usepackage{siunitx}
+
+% --------------------------------------------------
+% 字体: IEEE 要求 Times (New) Roman, 正文 10 pt
+% newtx 须在 amsmath 之后加载, 数学公式同样使用 Times 风格
+\usepackage{newtxtext}
+\usepackage{newtxmath}
+
+% --------------------------------------------------
+% 图表支持
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\tcbset{colframe=black!85!white, colback=gray!10, coltitle=white, fonttitle=\bfseries}
+% --------------------------------------------------
+% 其他包
+\usepackage{hyperref}
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue
+}
+
+\usepackage{longtable}
+\usepackage{booktabs}
+\usepackage{datetime}
+\newdateformat{monthyear}{\monthname[\THEMONTH] \THEYEAR}
+
+\usepackage{listings}
+\usepackage{xcolor}
+
+\definecolor{codegray}{gray}{0.95}
+\definecolor{commentgreen}{rgb}{0,0.6,0}
+\definecolor{keywordblue}{rgb}{0,0,0.8}
+\definecolor{stringred}{rgb}{0.58,0,0}
+
+\lstdefinestyle{mystyle}{
+    backgroundcolor=\color{codegray},   
+    commentstyle=\color{commentgreen},
+    keywordstyle=\color{keywordblue}\bfseries,
+    numberstyle=\tiny\color{gray},
+    stringstyle=\color{stringred},
+    basicstyle=\ttfamily\footnotesize,
+    breaklines=true,                 
+    captionpos=b,
+    numbers=left,
+    numbersep=5pt,
+    showstringspaces=false,
+    tabsize=2
+}
+
+\lstset{style=mystyle}
+% --------------------------------------------------
+% 未完成章节的占位标记, 写完一节就删掉该节的 \todo
+% 可选参数说明还缺什么, 例如 \todo[Add the schematic]
+\newcommand{\todo}[1][To be written]{\textcolor{red}{[#1]}\par}
+
+% 正文里的代码标识符
+\newcommand{\code}[1]{\texttt{#1}}
+
+% 框图和状态图
+\usetikzlibrary{positioning, arrows.meta}
+
+% --------------------------------------------------
+% 封面设置
+
+\newcommand{\reporttitle}{Motor Monitor and Controller}
+\newcommand{\reportsubtitle}{Technical Report}
+\newcommand{\reportauthor}{Haoyi Chen}
+\newcommand{\reportstudentid}{s337217}
+\newcommand{\reportprofessor}{Claudio Passerone}
+\newcommand{\reportcoursecode}{01NWMXW}
+\newcommand{\reportcourse}{Electronics for Embedded Systems}
+
+\newcommand{\makecover}{%
+\begin{titlepage}
+    \centering
+    \vspace*{\stretch{2}}
+    \includegraphics[width=0.8\textwidth]{../Photo/polito_logo.png}
+
+    \vspace{\stretch{1.5}}
+
+    {\LARGE \reporttitle\par}
+    \vspace{0.3em}
+    {\LARGE \reportsubtitle\par}
+
+    \vspace{\stretch{3}}
+
+    {\large \reportauthor, \reportstudentid\par}
+    \vspace{2em}
+    {\large \textbf{Professor:} \reportprofessor\par}
+    \vspace{2em}
+    {\large \reportcoursecode\ - \reportcourse\par}
+    {\large Politecnico di Torino\par}
+    {\large \monthyear\today\par}
+
+    \vspace*{\stretch{2}}
+\end{titlepage}
+}

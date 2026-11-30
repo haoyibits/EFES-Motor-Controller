@@ -97,6 +97,40 @@
                 "reveal": "always",
                 "panel": "dedicated"
             }
+        },
+        {
+            "label": "报告：编译 PDF",
+            "type": "shell",
+            "command": "latexmk",
+            "args": [
+                "-pdf",
+                "-interaction=nonstopmode",
+                "-halt-on-error",
+                "-file-line-error",
+                "-emulate-aux-dir",
+                "-auxdir=build",
+                "mian.tex"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}/Document/Report"
+            },
+            "problemMatcher": [],
+            "group": "build"
+        },
+        {
+            "label": "报告：清理",
+            "type": "shell",
+            "command": "latexmk",
+            "args": [
+                "-C",
+                "-emulate-aux-dir",
+                "-auxdir=build",
+                "mian.tex"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}/Document/Report"
+            },
+            "problemMatcher": []
         }
     ]
 }

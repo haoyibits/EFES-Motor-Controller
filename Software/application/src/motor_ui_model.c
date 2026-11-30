@@ -44,6 +44,13 @@ void motor_ui_update_from_config(void)
     motor_ui_model.pwm_frequency_khz = motor_config.pwm_frequency / 1000.0f;
     motor_ui_model.pwm_duty_percent = motor_config.pwm_duty_cycle;
     motor_ui_model.pid_target_speed_percent = motor_config.pid_target_speed_percent;
+    motor_ui_model.speed_pid_kp = motor_config.speed_pid_kp;
+    motor_ui_model.speed_pid_ki = motor_config.speed_pid_ki;
+    motor_ui_model.speed_pid_kd = motor_config.speed_pid_kd;
+    motor_ui_model.pid_target_revolutions = motor_config.pid_target_revolutions;
+    motor_ui_model.pos_pid_kp = motor_config.pos_pid_kp;
+    motor_ui_model.pos_pid_ki = motor_config.pos_pid_ki;
+    motor_ui_model.pos_pid_kd = motor_config.pos_pid_kd;
     motor_ui_model.restart_delay_ms = motor_config.auto_restart_delay_ms;
     motor_ui_model.max_restart_attempts = motor_config.max_restart_attempts;
     motor_ui_model.overcurrent_protection = motor_config.overcurrent_protection != 0U;
@@ -106,6 +113,8 @@ bool motor_ui_confirm_edit(void)
         return false;
     }
 
+    bool apply_immediately = false;
+
     switch (active_field) {
         case MOTOR_UI_FIELD_PWM_FREQUENCY:
             draft->pwm_frequency = motor_ui_model.pwm_frequency_khz * 1000.0f;
@@ -122,13 +131,36 @@ bool motor_ui_confirm_edit(void)
         case MOTOR_UI_FIELD_PID_TARGET_SPEED:
             draft->pid_target_speed_percent = motor_ui_model.pid_target_speed_percent;
             break;
+        case MOTOR_UI_FIELD_SPEED_PID_KP:
+            draft->speed_pid_kp = motor_ui_model.speed_pid_kp;
+            break;
+        case MOTOR_UI_FIELD_SPEED_PID_KI:
+            draft->speed_pid_ki = motor_ui_model.speed_pid_ki;
+            break;
+        case MOTOR_UI_FIELD_SPEED_PID_KD:
+            draft->speed_pid_kd = motor_ui_model.speed_pid_kd;
+            break;
+        case MOTOR_UI_FIELD_PID_TARGET_REVS:
+            draft->pid_target_revolutions = motor_ui_model.pid_target_revolutions;
+            apply_immediately = (draft->output_source > 0U) &&
+                                (draft->motor_control_mode == MOTOR_CONTROL_MODE_PID_POSITION);
+            break;
+        case MOTOR_UI_FIELD_POS_PID_KP:
+            draft->pos_pid_kp = motor_ui_model.pos_pid_kp;
+            break;
+        case MOTOR_UI_FIELD_POS_PID_KI:
+            draft->pos_pid_ki = motor_ui_model.pos_pid_ki;
+            break;
+        case MOTOR_UI_FIELD_POS_PID_KD:
+            draft->pos_pid_kd = motor_ui_model.pos_pid_kd;
+            break;
         case MOTOR_UI_FIELD_NONE:
         default:
             motor_config_transaction_cancel(&config_transaction);
             return false;
     }
 
-    const bool committed = motor_config_transaction_commit(&config_transaction, false);
+    const bool committed = motor_config_transaction_commit(&config_transaction, apply_immediately);
     active_field = MOTOR_UI_FIELD_NONE;
     motor_ui_update_from_config();
     return committed;

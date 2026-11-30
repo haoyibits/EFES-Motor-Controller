@@ -19,6 +19,8 @@
 #include "SEGGER_RTT.h"
 #include "motor_ui_model.h"
 
+#include <stdio.h>
+
 /* Motor Monitor Menu Data - Main interface with PWM settings, overcurrent protection, and device info */
 
 /* External motor control variables from motor.c */
@@ -34,6 +36,142 @@ static float motor_current_limit = 2.0f;
 
 static void MotorConfigWindowConfirm(void);
 static void MotorConfigWindowCancel(void);
+
+static int16_t MapPIDValueToY(float value, float min_val, float max_val,
+                              int16_t top_y, int16_t height)
+{
+	if (height <= 1) {
+		return top_y;
+	}
+
+	float span = max_val - min_val;
+	float norm = (span > 1e-6f) ? ((value - min_val) / span) : 0.5f;
+	if (norm < 0.0f) {
+		norm = 0.0f;
+	} else if (norm > 1.0f) {
+		norm = 1.0f;
+	}
+
+	return (int16_t)(top_y + (height - 1) - (int16_t)(norm * (float)(height - 1) + 0.5f));
+}
+
+/**
+ * @brief Render a real-time PID target/measured curve widget on the OLED.
+ *
+ * @details Draws a 1-line telemetry header (Target, Measured, Output) followed
+ *          by a framed scrolling plot where Target is drawn as a dotted line
+ *          and Measured is drawn as a solid polyline.
+ */
+static void DrawPIDCurveWidget(int16_t x, int16_t y, int16_t width, int16_t height,
+                               bool is_position_mode)
+{
+	if ((width < 16) || (height < 16)) {
+		return;
+	}
+
+	OLED_ClearArea(x, y, width, height);
+
+	const PID_Trace_t *trace = motor_pid_get_trace();
+	const uint16_t count = pid_trace_count(trace);
+	char header[24];
+
+	PID_Trace_Sample_t latest;
+	if (pid_trace_latest(trace, &latest)) {
+		if (is_position_mode) {
+			snprintf(header, sizeof(header), "T:%.1f M:%.1f O:%d",
+			         (double)latest.target, (double)latest.measured, (int)latest.output);
+		} else {
+			snprintf(header, sizeof(header), "T:%d M:%d O:%d%%",
+			         (int)latest.target, (int)latest.measured, (int)latest.output);
+		}
+	} else {
+		if (is_position_mode) {
+			snprintf(header, sizeof(header), "T:%.1f rev (IDLE)",
+			         (double)motor_config.pid_target_revolutions);
+		} else {
+			int target_rpm = (int)(motor_config.motor_max_rpm *
+			                       (motor_config.pid_target_speed_percent / 100.0f));
+			snprintf(header, sizeof(header), "T:%d RPM (IDLE)", target_rpm);
+		}
+	}
+
+	OLED_ShowString(x, y, header, OLED_6X8_HALF);
+
+	const int16_t plot_x = x;
+	const int16_t plot_y = (int16_t)(y + 9);
+	const int16_t plot_w = width;
+	const int16_t plot_h = (int16_t)(height - 9);
+	if ((plot_w < 6) || (plot_h < 6)) {
+		return;
+	}
+
+	OLED_DrawRectangle(plot_x, plot_y, plot_w, plot_h, OLED_UNFILLED);
+
+	const int16_t inner_x = (int16_t)(plot_x + 1);
+	const int16_t inner_y = (int16_t)(plot_y + 1);
+	const int16_t inner_w = (int16_t)(plot_w - 2);
+	const int16_t inner_h = (int16_t)(plot_h - 2);
+
+	if (count == 0U) {
+		const int16_t mid_y = (int16_t)(inner_y + (inner_h / 2));
+		for (int16_t px = inner_x; px < (inner_x + inner_w); px += 3) {
+			OLED_DrawPoint(px, mid_y);
+		}
+		return;
+	}
+
+	float y_min = 0.0f;
+	float y_max = 1.0f;
+	pid_trace_compute_bounds(trace, is_position_mode ? 0.5f : 100.0f, &y_min, &y_max);
+
+	int16_t prev_x = inner_x;
+	int16_t prev_meas_y = inner_y;
+
+	for (uint16_t i = 0U; i < count; ++i) {
+		PID_Trace_Sample_t sample;
+		if (!pid_trace_get(trace, i, &sample)) {
+			break;
+		}
+
+		const int16_t px = (int16_t)(inner_x +
+		    (((int32_t)i * (inner_w - 1)) / (int32_t)(PID_TRACE_CAPACITY - 1U)));
+		const int16_t target_y = MapPIDValueToY(sample.target, y_min, y_max, inner_y, inner_h);
+		const int16_t meas_y = MapPIDValueToY(sample.measured, y_min, y_max, inner_y, inner_h);
+
+		/* Dotted reference line for target setpoint */
+		OLED_DrawPoint(px, target_y);
+
+		/* Solid polyline for measured feedback */
+		if (i == 0U) {
+			OLED_DrawPoint(px, meas_y);
+		} else {
+			OLED_DrawLine(prev_x, prev_meas_y, px, meas_y);
+		}
+
+		prev_x = px;
+		prev_meas_y = meas_y;
+	}
+}
+
+static void DrawPIDSpeedCurveInline(void)
+{
+	DrawPIDCurveWidget(0, 29, OLED_WIDTH, 35, false);
+}
+
+static void DrawPIDPositionCurveInline(void)
+{
+	DrawPIDCurveWidget(0, 29, OLED_WIDTH, 35, true);
+}
+
+static void DrawPIDSpeedCurveFull(void)
+{
+	DrawPIDCurveWidget(0, 12, OLED_WIDTH, 52, false);
+}
+
+static void DrawPIDPositionCurveFull(void)
+{
+	DrawPIDCurveWidget(0, 12, OLED_WIDTH, 52, true);
+}
 
 /** @brief Shared animation speed for menu transitions (see `General_MovingSpeed`). */
 #define SPEED 8
@@ -244,6 +382,160 @@ MenuWindow PIDTargetSpeedWindow = {
 	.Prob_SideDistance = 4,
 };
 
+/** @brief Speed PID Kp setting window. */
+MenuWindow SpeedPIDKpWindow = {
+	.General_Width = 80,
+	.General_Height = 28,
+	.Text_String = "Speed Kp",
+	.Text_FontSize = OLED_UI_FONT_12,
+	.Text_FontSideDistance = 4,
+	.Text_FontTopDistance = 3,
+	.General_WindowType = WINDOW_ROUNDRECTANGLE,
+	.General_ContinueTime = 4.0f,
+	.General_OnConfirm = MotorConfigWindowConfirm,
+	.General_OnCancel = MotorConfigWindowCancel,
+
+	.Prob_Data_Float = &motor_ui_model.speed_pid_kp,
+	.Prob_DataStep = 0.01f,
+	.Prob_MinData = 0.0f,
+	.Prob_MaxData = 100.0f,
+	.Prob_BottomDistance = 3,
+	.Prob_LineHeight = 8,
+	.Prob_SideDistance = 4,
+};
+
+/** @brief Speed PID Ki setting window. */
+MenuWindow SpeedPIDKiWindow = {
+	.General_Width = 80,
+	.General_Height = 28,
+	.Text_String = "Speed Ki",
+	.Text_FontSize = OLED_UI_FONT_12,
+	.Text_FontSideDistance = 4,
+	.Text_FontTopDistance = 3,
+	.General_WindowType = WINDOW_ROUNDRECTANGLE,
+	.General_ContinueTime = 4.0f,
+	.General_OnConfirm = MotorConfigWindowConfirm,
+	.General_OnCancel = MotorConfigWindowCancel,
+
+	.Prob_Data_Float = &motor_ui_model.speed_pid_ki,
+	.Prob_DataStep = 0.005f,
+	.Prob_MinData = 0.0f,
+	.Prob_MaxData = 100.0f,
+	.Prob_BottomDistance = 3,
+	.Prob_LineHeight = 8,
+	.Prob_SideDistance = 4,
+};
+
+/** @brief Speed PID Kd setting window. */
+MenuWindow SpeedPIDKdWindow = {
+	.General_Width = 80,
+	.General_Height = 28,
+	.Text_String = "Speed Kd",
+	.Text_FontSize = OLED_UI_FONT_12,
+	.Text_FontSideDistance = 4,
+	.Text_FontTopDistance = 3,
+	.General_WindowType = WINDOW_ROUNDRECTANGLE,
+	.General_ContinueTime = 4.0f,
+	.General_OnConfirm = MotorConfigWindowConfirm,
+	.General_OnCancel = MotorConfigWindowCancel,
+
+	.Prob_Data_Float = &motor_ui_model.speed_pid_kd,
+	.Prob_DataStep = 0.01f,
+	.Prob_MinData = 0.0f,
+	.Prob_MaxData = 100.0f,
+	.Prob_BottomDistance = 3,
+	.Prob_LineHeight = 8,
+	.Prob_SideDistance = 4,
+};
+
+/** @brief Position PID target distance setting window (in revolutions). */
+MenuWindow PIDTargetRevsWindow = {
+	.General_Width = 80,
+	.General_Height = 28,
+	.Text_String = "Target Revs",
+	.Text_FontSize = OLED_UI_FONT_12,
+	.Text_FontSideDistance = 4,
+	.Text_FontTopDistance = 3,
+	.General_WindowType = WINDOW_ROUNDRECTANGLE,
+	.General_ContinueTime = 4.0f,
+	.General_OnConfirm = MotorConfigWindowConfirm,
+	.General_OnCancel = MotorConfigWindowCancel,
+
+	.Prob_Data_Float = &motor_ui_model.pid_target_revolutions,
+	.Prob_DataStep = 0.5f,
+	.Prob_MinData = 0.0f,
+	.Prob_MaxData = 100.0f,
+	.Prob_BottomDistance = 3,
+	.Prob_LineHeight = 8,
+	.Prob_SideDistance = 4,
+};
+
+/** @brief Position PID Kp setting window. */
+MenuWindow PosPIDKpWindow = {
+	.General_Width = 80,
+	.General_Height = 28,
+	.Text_String = "Pos Kp",
+	.Text_FontSize = OLED_UI_FONT_12,
+	.Text_FontSideDistance = 4,
+	.Text_FontTopDistance = 3,
+	.General_WindowType = WINDOW_ROUNDRECTANGLE,
+	.General_ContinueTime = 4.0f,
+	.General_OnConfirm = MotorConfigWindowConfirm,
+	.General_OnCancel = MotorConfigWindowCancel,
+
+	.Prob_Data_Float = &motor_ui_model.pos_pid_kp,
+	.Prob_DataStep = 1.0f,
+	.Prob_MinData = 0.0f,
+	.Prob_MaxData = 500.0f,
+	.Prob_BottomDistance = 3,
+	.Prob_LineHeight = 8,
+	.Prob_SideDistance = 4,
+};
+
+/** @brief Position PID Ki setting window. */
+MenuWindow PosPIDKiWindow = {
+	.General_Width = 80,
+	.General_Height = 28,
+	.Text_String = "Pos Ki",
+	.Text_FontSize = OLED_UI_FONT_12,
+	.Text_FontSideDistance = 4,
+	.Text_FontTopDistance = 3,
+	.General_WindowType = WINDOW_ROUNDRECTANGLE,
+	.General_ContinueTime = 4.0f,
+	.General_OnConfirm = MotorConfigWindowConfirm,
+	.General_OnCancel = MotorConfigWindowCancel,
+
+	.Prob_Data_Float = &motor_ui_model.pos_pid_ki,
+	.Prob_DataStep = 0.05f,
+	.Prob_MinData = 0.0f,
+	.Prob_MaxData = 100.0f,
+	.Prob_BottomDistance = 3,
+	.Prob_LineHeight = 8,
+	.Prob_SideDistance = 4,
+};
+
+/** @brief Position PID Kd setting window. */
+MenuWindow PosPIDKdWindow = {
+	.General_Width = 80,
+	.General_Height = 28,
+	.Text_String = "Pos Kd",
+	.Text_FontSize = OLED_UI_FONT_12,
+	.Text_FontSideDistance = 4,
+	.Text_FontTopDistance = 3,
+	.General_WindowType = WINDOW_ROUNDRECTANGLE,
+	.General_ContinueTime = 4.0f,
+	.General_OnConfirm = MotorConfigWindowConfirm,
+	.General_OnCancel = MotorConfigWindowCancel,
+
+	.Prob_Data_Float = &motor_ui_model.pos_pid_kd,
+	.Prob_DataStep = 0.5f,
+	.Prob_MinData = 0.0f,
+	.Prob_MaxData = 200.0f,
+	.Prob_BottomDistance = 3,
+	.Prob_LineHeight = 8,
+	.Prob_SideDistance = 4,
+};
+
 
 /**
  * @brief Start editing a config field and open its setting window.
@@ -366,6 +658,34 @@ void PIDTargetSpeedSettingWindow(void){
 	MotorConfigWindowBegin(MOTOR_UI_FIELD_PID_TARGET_SPEED, &PIDTargetSpeedWindow);
 }
 
+void SpeedPIDKpSettingWindow(void){
+	MotorConfigWindowBegin(MOTOR_UI_FIELD_SPEED_PID_KP, &SpeedPIDKpWindow);
+}
+
+void SpeedPIDKiSettingWindow(void){
+	MotorConfigWindowBegin(MOTOR_UI_FIELD_SPEED_PID_KI, &SpeedPIDKiWindow);
+}
+
+void SpeedPIDKdSettingWindow(void){
+	MotorConfigWindowBegin(MOTOR_UI_FIELD_SPEED_PID_KD, &SpeedPIDKdWindow);
+}
+
+void PIDTargetRevsSettingWindow(void){
+	MotorConfigWindowBegin(MOTOR_UI_FIELD_PID_TARGET_REVS, &PIDTargetRevsWindow);
+}
+
+void PosPIDKpSettingWindow(void){
+	MotorConfigWindowBegin(MOTOR_UI_FIELD_POS_PID_KP, &PosPIDKpWindow);
+}
+
+void PosPIDKiSettingWindow(void){
+	MotorConfigWindowBegin(MOTOR_UI_FIELD_POS_PID_KI, &PosPIDKiWindow);
+}
+
+void PosPIDKdSettingWindow(void){
+	MotorConfigWindowBegin(MOTOR_UI_FIELD_POS_PID_KD, &PosPIDKdWindow);
+}
+
 /**
  * @brief Show overcurrent fault popup window
  */
@@ -444,24 +764,47 @@ void PIDSpeedControlMenuCallback(void)
 {
     SEGGER_RTT_printf(0, "UI: Entering PID Speed Control submenu\r\n");
     
-    (void)motor_ui_set_control_mode(1U);
+    (void)motor_ui_set_control_mode(MOTOR_CONTROL_MODE_PID_SPEED);
     
     /* Sync UI variables from current motor config */
     motor_ui_update_from_config();
     
     /* Log PID settings */
-    SEGGER_RTT_printf(0, "UI: PID control settings - Target Speed: %.1f%%, Max RPM: %.0f\r\n",
+    SEGGER_RTT_printf(0, "UI: PID speed settings - Target Speed: %.1f%%, Max RPM: %.0f\r\n",
                      motor_config.pid_target_speed_percent, motor_config.motor_max_rpm);
     
     /* Apply PID configuration if motor is enabled */
     if (motor_config.output_source > 0) {
         SEGGER_RTT_printf(0, "UI: Applying PID speed control\r\n");
-        /* Note: PID control implementation would be added in motor_apply_config() */
         motor_apply_config();
     } else {
-        SEGGER_RTT_printf(0, "UI: Motor disabled, PID mode set but not applied\r\n");
+        SEGGER_RTT_printf(0, "UI: Motor disabled, PID speed mode set but not applied\r\n");
     }
+}
+
+/**
+ * @brief PID Position Control submenu callback - Apply PID distance control when entering submenu
+ */
+void PIDPositionControlMenuCallback(void)
+{
+    SEGGER_RTT_printf(0, "UI: Entering PID Position Control submenu\r\n");
     
+    (void)motor_ui_set_control_mode(MOTOR_CONTROL_MODE_PID_POSITION);
+    
+    /* Sync UI variables from current motor config */
+    motor_ui_update_from_config();
+    
+    /* Log PID position settings */
+    SEGGER_RTT_printf(0, "UI: PID position settings - Target Revs: %.2f\r\n",
+                     motor_config.pid_target_revolutions);
+    
+    /* Apply PID configuration if motor is enabled */
+    if (motor_config.output_source > 0) {
+        SEGGER_RTT_printf(0, "UI: Applying PID position control\r\n");
+        motor_apply_config();
+    } else {
+        SEGGER_RTT_printf(0, "UI: Motor disabled, PID position mode set but not applied\r\n");
+    }
 }
 
 /** @brief Main menu items (tiles): top-level navigation. */
@@ -478,6 +821,7 @@ MenuItem MotorMenuItems[] = {
 	{.General_item_text = "Output Source",.General_callback = NULL,.General_SubMenuPage = &OutputSourceMenuPage,.Tiles_Icon = Image_output_source},
 	{.General_item_text = "PWM Control",.General_callback = NULL,.General_SubMenuPage = &PWMControlMenuPage,.Tiles_Icon = Image_pwm_control},
 	{.General_item_text = "PID Speed Control",.General_callback = NULL,.General_SubMenuPage = &PIDControlMenuPage,.Tiles_Icon = Image_pid_control},
+	{.General_item_text = "PID Position",.General_callback = NULL,.General_SubMenuPage = &PIDPositionMenuPage,.Tiles_Icon = Image_pid_control},
 	
 	{.General_item_text = NULL}, // Terminator
 };
@@ -504,8 +848,32 @@ MenuItem PWMControlMenuItems[] = {
 
 /** @brief PID Speed Control submenu items. */
 MenuItem PIDControlMenuItems[] = {
+	{.General_item_text = "PID Curve",.General_callback = NULL,.General_SubMenuPage = &PIDSpeedCurvePage,.List_BoolRadioBox = NULL},
 	{.General_item_text = "Target Speed %",.General_callback = PIDTargetSpeedSettingWindow,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL,.List_FloatBox = &motor_ui_model.pid_target_speed_percent},
+	{.General_item_text = "Speed Kp",.General_callback = SpeedPIDKpSettingWindow,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL,.List_FloatBox = &motor_ui_model.speed_pid_kp},
+	{.General_item_text = "Speed Ki",.General_callback = SpeedPIDKiSettingWindow,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL,.List_FloatBox = &motor_ui_model.speed_pid_ki},
+	{.General_item_text = "Speed Kd",.General_callback = SpeedPIDKdSettingWindow,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL,.List_FloatBox = &motor_ui_model.speed_pid_kd},
 	{.General_item_text = "Motor Direction",.General_callback = NULL,.General_SubMenuPage = &PIDDirectionMenuPage,.List_BoolRadioBox = NULL},
+	{.General_item_text = "[Back]",.General_callback = OLED_UI_Back,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL},
+
+	{.General_item_text = NULL},
+};
+
+/** @brief PID Position (Distance) Control submenu items. */
+MenuItem PIDPositionMenuItems[] = {
+	{.General_item_text = "PID Curve",.General_callback = NULL,.General_SubMenuPage = &PIDPositionCurvePage,.List_BoolRadioBox = NULL},
+	{.General_item_text = "Target Revs",.General_callback = PIDTargetRevsSettingWindow,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL,.List_FloatBox = &motor_ui_model.pid_target_revolutions},
+	{.General_item_text = "Pos Kp",.General_callback = PosPIDKpSettingWindow,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL,.List_FloatBox = &motor_ui_model.pos_pid_kp},
+	{.General_item_text = "Pos Ki",.General_callback = PosPIDKiSettingWindow,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL,.List_FloatBox = &motor_ui_model.pos_pid_ki},
+	{.General_item_text = "Pos Kd",.General_callback = PosPIDKdSettingWindow,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL,.List_FloatBox = &motor_ui_model.pos_pid_kd},
+	{.General_item_text = "Motor Direction",.General_callback = NULL,.General_SubMenuPage = &PIDPosDirectionMenuPage,.List_BoolRadioBox = NULL},
+	{.General_item_text = "[Back]",.General_callback = OLED_UI_Back,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL},
+
+	{.General_item_text = NULL},
+};
+
+/** @brief Minimal header item for full-screen PID curve view (Enter or Back returns). */
+MenuItem PIDCurveMenuItems[] = {
 	{.General_item_text = "[Back]",.General_callback = OLED_UI_Back,.General_SubMenuPage = NULL,.List_BoolRadioBox = NULL},
 
 	{.General_item_text = NULL},
@@ -612,26 +980,86 @@ MenuPage PWMControlMenuPage = {
 	.List_StartPointY = 2,                      // List start Y coordinate
 };
 
-/** @brief PID Speed Control menu page (list). */
+/** @brief PID Speed Control menu page (top list + bottom live PID curve). */
 MenuPage PIDControlMenuPage = {
 	// Common properties, required
 	.General_MenuType = MENU_TYPE_LIST,  		// List menu type
 	.General_CursorStyle = REVERSE_ROUNDRECTANGLE,	// Cursor style
 	.General_FontSize = OLED_UI_FONT_12,		// Font size
 	.General_ParentMenuPage = &MotorMenuPage,	// Parent menu is motor menu
-	.General_LineSpace = 4,						// Line spacing in pixels
+	.General_LineSpace = 2,						// Line spacing in pixels
 	.General_MoveStyle = UNLINEAR,				// Non-linear animation
 	.General_MovingSpeed = SPEED,				// Animation speed
-	.General_ShowAuxiliaryFunction = NULL,		// Auxiliary display function
+	.General_ShowAuxiliaryFunction = DrawPIDSpeedCurveInline,
 	.General_OnEnter = PIDSpeedControlMenuCallback,
 	.General_MenuItems = PIDControlMenuItems,	// Menu items array
 
 	// Special properties for list menu type
-	.List_MenuArea = {0, 0, 128, 64},			// List display area
+	.List_MenuArea = {0, 0, 128, 28},			// Top area for 2 list items
 	.List_IfDrawFrame = false,					// Whether to draw frame
 	.List_IfDrawLinePerfix = true,				// Whether to draw line prefix
 	.List_StartPointX = 4,                      // List start X coordinate
-	.List_StartPointY = 2,                      // List start Y coordinate
+	.List_StartPointY = 1,                      // List start Y coordinate
+};
+
+/** @brief PID Position (Distance) Control menu page (top list + bottom live PID curve). */
+MenuPage PIDPositionMenuPage = {
+	// Common properties, required
+	.General_MenuType = MENU_TYPE_LIST,  		// List menu type
+	.General_CursorStyle = REVERSE_ROUNDRECTANGLE,	// Cursor style
+	.General_FontSize = OLED_UI_FONT_12,		// Font size
+	.General_ParentMenuPage = &MotorMenuPage,	// Parent menu is motor menu
+	.General_LineSpace = 2,						// Line spacing in pixels
+	.General_MoveStyle = UNLINEAR,				// Non-linear animation
+	.General_MovingSpeed = SPEED,				// Animation speed
+	.General_ShowAuxiliaryFunction = DrawPIDPositionCurveInline,
+	.General_OnEnter = PIDPositionControlMenuCallback,
+	.General_MenuItems = PIDPositionMenuItems,	// Menu items array
+
+	// Special properties for list menu type
+	.List_MenuArea = {0, 0, 128, 28},			// Top area for 2 list items
+	.List_IfDrawFrame = false,					// Whether to draw frame
+	.List_IfDrawLinePerfix = true,				// Whether to draw line prefix
+	.List_StartPointX = 4,                      // List start X coordinate
+	.List_StartPointY = 1,                      // List start Y coordinate
+};
+
+/** @brief Full-screen PID Speed curve view. */
+MenuPage PIDSpeedCurvePage = {
+	.General_MenuType = MENU_TYPE_LIST,
+	.General_CursorStyle = REVERSE_ROUNDRECTANGLE,
+	.General_FontSize = OLED_UI_FONT_8,
+	.General_ParentMenuPage = &PIDControlMenuPage,
+	.General_LineSpace = 1,
+	.General_MoveStyle = UNLINEAR,
+	.General_MovingSpeed = SPEED,
+	.General_ShowAuxiliaryFunction = DrawPIDSpeedCurveFull,
+	.General_MenuItems = PIDCurveMenuItems,
+
+	.List_MenuArea = {0, 0, 128, 11},
+	.List_IfDrawFrame = false,
+	.List_IfDrawLinePerfix = false,
+	.List_StartPointX = 2,
+	.List_StartPointY = 1,
+};
+
+/** @brief Full-screen PID Position curve view. */
+MenuPage PIDPositionCurvePage = {
+	.General_MenuType = MENU_TYPE_LIST,
+	.General_CursorStyle = REVERSE_ROUNDRECTANGLE,
+	.General_FontSize = OLED_UI_FONT_8,
+	.General_ParentMenuPage = &PIDPositionMenuPage,
+	.General_LineSpace = 1,
+	.General_MoveStyle = UNLINEAR,
+	.General_MovingSpeed = SPEED,
+	.General_ShowAuxiliaryFunction = DrawPIDPositionCurveFull,
+	.General_MenuItems = PIDCurveMenuItems,
+
+	.List_MenuArea = {0, 0, 128, 11},
+	.List_IfDrawFrame = false,
+	.List_IfDrawLinePerfix = false,
+	.List_StartPointX = 2,
+	.List_StartPointY = 1,
 };
 
 /** @brief Overcurrent Protection menu page (list). */
@@ -725,6 +1153,27 @@ MenuPage PIDDirectionMenuPage = {
 	.General_CursorStyle = REVERSE_ROUNDRECTANGLE,	// Round rectangle cursor
 	.General_FontSize = OLED_UI_FONT_12,		// Font size
 	.General_ParentMenuPage = &PIDControlMenuPage,	// Parent is PID control menu
+	.General_LineSpace = 4,						// Line spacing in pixels
+	.General_MoveStyle = UNLINEAR,				// Non-linear animation
+	.General_MovingSpeed = SPEED,				// Animation speed
+	.General_ShowAuxiliaryFunction = NULL,		// Auxiliary display function
+	.General_MenuItems = MotorDirectionMenuItems,	// Menu items array
+
+	// Special properties for list menu type
+	.List_MenuArea = {0, 0, 128, 64},			// List display area
+	.List_IfDrawFrame = false,					// Whether to draw frame
+	.List_IfDrawLinePerfix = false,				// Whether to draw line prefix
+	.List_StartPointX = 4,                      // List start X coordinate
+	.List_StartPointY = 2,                      // List start Y coordinate
+};
+
+/** @brief Motor direction selection menu page, reached from PID Position Control. */
+MenuPage PIDPosDirectionMenuPage = {
+	// Common properties, required
+	.General_MenuType = MENU_TYPE_LIST,  		// List menu type
+	.General_CursorStyle = REVERSE_ROUNDRECTANGLE,	// Round rectangle cursor
+	.General_FontSize = OLED_UI_FONT_12,		// Font size
+	.General_ParentMenuPage = &PIDPositionMenuPage,	// Parent is PID position menu
 	.General_LineSpace = 4,						// Line spacing in pixels
 	.General_MoveStyle = UNLINEAR,				// Non-linear animation
 	.General_MovingSpeed = SPEED,				// Animation speed

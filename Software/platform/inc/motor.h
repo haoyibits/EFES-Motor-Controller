@@ -16,6 +16,12 @@
 
 #include "stm32f407xx.h"
 #include "motor_state.h"
+#include "pid_controller.h"
+
+/* Motor control modes */
+#define MOTOR_CONTROL_MODE_PWM          0U
+#define MOTOR_CONTROL_MODE_PID_SPEED    1U
+#define MOTOR_CONTROL_MODE_PID_POSITION 2U
 
 /**
  * @brief Motor parameter configuration structure for SPI Flash storage
@@ -33,9 +39,16 @@ typedef struct {
     uint8_t auto_restart_enable;     // Auto restart after overcurrent: 0=disabled, 1=enabled
     uint16_t auto_restart_delay_ms;  // Auto restart delay in milliseconds
     uint8_t max_restart_attempts;    // Maximum restart attempts before fault
-    uint8_t motor_control_mode;      // Motor control mode: 0=PWM, 1=PID speed control
+    uint8_t motor_control_mode;      // Motor control mode: 0=PWM, 1=PID speed, 2=PID position
     float pid_target_speed_percent;  // PID target speed as percentage of max RPM (0-100%)
     float motor_max_rpm;             // Maximum motor RPM for percentage calculation
+    float speed_pid_kp;              // Speed PID proportional gain
+    float speed_pid_ki;              // Speed PID integral gain
+    float speed_pid_kd;              // Speed PID derivative gain
+    float pid_target_revolutions;    // Position PID target distance in revolutions
+    float pos_pid_kp;                // Position PID proportional gain
+    float pos_pid_ki;                // Position PID integral gain
+    float pos_pid_kd;                // Position PID derivative gain
     uint16_t checksum;               // Simple checksum for data integrity
 } Motor_Config_t;
 
@@ -184,6 +197,35 @@ void motor_protection_init(void);
  *          - Disabled: Stops PWM output
  */
 void motor_pwm_config(float frequency, float duty_cycle, uint8_t output_source);
+
+/**
+ * @brief Update PWM duty cycle without reconfiguring the timer or blocking
+ *
+ * @param duty_cycle PWM duty cycle in percentage (0-100)
+ */
+void motor_set_pwm_duty(float duty_cycle);
+
+/**
+ * @brief Reset speed and position PID controller state
+ *
+ * @param current_count Current accumulated encoder count used as position reference
+ */
+void motor_pid_reset(int32_t current_count);
+
+/**
+ * @brief Run one closed-loop PID update step for speed or position mode
+ *
+ * @param current_rpm Latest measured motor speed in RPM
+ * @param current_count Latest accumulated encoder count
+ */
+void motor_pid_update(int32_t current_rpm, int32_t current_count);
+
+/**
+ * @brief Get read-only access to the recorded PID curve trace buffer
+ *
+ * @return Pointer to the active PID telemetry trace
+ */
+const PID_Trace_t *motor_pid_get_trace(void);
 
 /**
  * @brief Handle user decision for motor restart after max attempts

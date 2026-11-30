@@ -1,0 +1,224 @@
+\section{Firmware Architecture}
+\label{sec:firmware}
+
+\subsection{From HAL to Register-Level Drivers}
+% 还缺: HAL 版本的代码体积, 用来和下面的数字对比 (如果 HAL 工程还在).
+
+The first two firmware versions, used on the breadboard and for the bring-up
+of the PCB, were based on the ST HAL. The final firmware does not contain any
+HAL or LL code: it is written in C11 and accesses the peripherals through the
+register definitions of the CMSIS device header only. The reasons for this
+choice are the following.
+
+\begin{itemize}[nosep]
+    \item \textbf{Control over the peripheral.} Several functions of this
+          project depend on details that the HAL hides, such as the order in
+          which the ADC and the DMA stream are enabled, or the exact I2C
+          receive sequence. Writing the register accesses directly makes
+          these details explicit and reviewable.
+    \item \textbf{Bounded execution.} Every polling loop in the drivers has an
+          upper limit and reports a timeout, so that a missing or faulty
+          device, such as an unplugged display or flash, cannot block the
+          start-up or the main loop.
+    \item \textbf{Testability.} Because the drivers are small and receive the
+          peripheral as a pointer, a driver can be compiled for the host PC
+          and run against a fake register block
+          (Section~\ref{sec:host-tests}).
+\end{itemize}
+
+The complete firmware, including the closed-loop PID controller, the vendored
+OLED menu engine and the SEGGER RTT debug channel, occupies
+\SI{101.1}{\kilo\byte} of flash (\num{96828} bytes of code and constants plus
+\num{6668} bytes of initialised data) and \SI{13.3}{\kilo\byte} of static RAM
+(\num{13600} bytes) in the debug build, which is less than \SI{10}{\percent} of
+the \SI{1}{\mega\byte} flash of the device.
+
+\todo[If the HAL project is still available, add its code size here for comparison]
+
+\subsection{Layering and Dependency Direction}
+
+The firmware is organised in layers with a single allowed dependency
+direction, shown in Figure~\ref{fig:layers}. A layer may call the layers below
+it, never the ones above.
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+        font=\small,
+        layer/.style={draw, rounded corners=2pt, minimum width=11.5cm,
+                      minimum height=1.05cm, align=center},
+        line/.style={-{Latex}, semithick}
+    ]
+        \node[layer, fill=gray!10] (plat) {\textbf{Platform} --- \code{main}, event adapter, ISRs, BSP, motor service};
+        \node[layer, below=0.45cm of plat] (app) {\textbf{Application} --- event queue, motor state, PID controller, config service, UI model, menu tree};
+        \node[layer, below=0.45cm of app] (dev) {\textbf{Device drivers} --- SSD1309, W25Q128, button, encoder};
+        \node[layer, below=0.45cm of dev] (mcu) {\textbf{MCU drivers} --- RCC, GPIO, TIM, ADC, DMA, SPI, I\textsuperscript{2}C, UART, SysTick};
+        \node[layer, below=0.45cm of mcu, fill=gray!10] (cmsis) {\textbf{CMSIS} --- core and STM32F407 register definitions};
+        \draw[line] (plat) -- (app);
+        \draw[line] (app) -- (dev);
+        \draw[line] (dev) -- (mcu);
+        \draw[line] (mcu) -- (cmsis);
+    \end{tikzpicture}
+    \caption{Firmware layers. Arrows show the allowed direction of dependency.}
+    \label{fig:layers}
+\end{figure}
+
+\begin{itemize}[nosep]
+    \item The \textbf{MCU drivers} contain one module per on-chip peripheral.
+          They include only their own header and the CMSIS device header.
+    \item The \textbf{device drivers} implement the external components on
+          top of the MCU drivers: the display, the flash memory, the buttons
+          and the encoder.
+    \item The \textbf{application} layer contains the hardware-independent
+          policy of the system: the event queue, the motor state machine, the
+          positional PID controller and trace buffer, the configuration
+          transaction service and the menu content.
+    \item The \textbf{platform} layer binds everything to this board: the pin
+          map, the initialisation sequence, the interrupt handlers, and the
+          motor service, which is split into control and PWM output,
+          overcurrent protection, configuration storage and the FPGA link.
+\end{itemize}
+
+Two rules keep the layers separate in practice. First, the motor service has
+no dependency on the user interface: the protection code reports events
+through a callback, and the platform layer converts them into queued
+application events that later open a popup. Second, the menu engine is a
+generic, vendored library; all the project-specific menu content lives in a
+single application file.
+
+\subsection{Register-Level Peripheral Drivers}
+
+All drivers share one contract. A function that can fail returns a
+\code{DriverStatus} value that distinguishes an invalid argument, a timeout,
+a busy bus, an I/O error, a device that is not ready and a value out of range.
+No function waits for a flag without a bound on the number of iterations.
+Table~\ref{tab:drivers} summarises how each peripheral is used.
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabular}{@{}lp{0.74\textwidth}@{}}
+        \toprule
+        \textbf{Peripheral} & \textbf{Configuration in this project} \\
+        \midrule
+        RCC    & HSI and PLL to \SI{168}{\mega\hertz}; validates the PLL factors and the bus limits, switches to the HSI while the PLL is reconfigured, and falls back to the plain HSI if the PLL cannot be started \\
+        SysTick & \SI{1}{\milli\second} tick; software timers built on the tick counter \\
+        TIM3   & PWM mode~1 on channel~1 (PB4), up-counting, auto-reload preload enabled \\
+        TIM4   & encoder mode~3 (counting on both edges of both inputs), \num{16}-bit counter, digital input filter \\
+        ADC1   & \num{12}-bit, single channel, continuous conversion, DMA requests after every conversion \\
+        DMA2   & stream~0, channel~0, peripheral to memory, \num{16}-bit, circular, half-transfer and transfer-complete interrupts \\
+        SPI1   & master, mode~0, \num{8}-bit, MSB first, \SI{10.5}{\mega\hertz}, software chip select \\
+        I2C1   & master, \SI{400}{\kilo\hertz}; implements the one-, two- and multi-byte receive sequences of the STM32F4 and can recover a bus stuck in the BUSY state by pulsing SCL \\
+        USART2 & \num{115200} baud, 8N1, polling transmit with timeout \\
+        GPIO   & mode, output type, speed, pull and alternate function per pin \\
+        \bottomrule
+    \end{tabular}
+    \caption{On-chip peripherals and their configuration.}
+    \label{tab:drivers}
+\end{table}
+
+\subsection{ADC with Circular DMA}
+\label{sec:adc-dma}
+
+The motor current must be monitored continuously and with a short reaction
+time, but without loading the processor with one interrupt per sample. The
+acquisition is therefore fully handled by hardware: ADC1 converts channel~0
+continuously, and after every conversion a DMA request moves the result into
+a \num{200}-sample buffer in RAM. The DMA stream works in circular mode, so
+the buffer is refilled indefinitely with no software intervention.
+
+\paragraph{Sampling rate.} The ADC clock is $f_\mathrm{PCLK2}/4 =
+\SI{21}{\mega\hertz}$. With a sampling time of \num{28} cycles and the
+\num{12} cycles of a \num{12}-bit successive-approximation conversion, one
+conversion takes \num{40} ADC clock cycles:
+\begin{equation}
+    f_s = \frac{\SI{21}{\mega\hertz}}{28 + 12} = \SI{525}{\kilo\hertz} .
+\end{equation}
+
+\paragraph{Half-buffer averaging.} A circular DMA transfer raises two
+interrupts: one when the first half of the buffer has been filled and one when
+the second half has been filled. In each interrupt the handler computes the
+mean of the half that has \emph{just been completed}, while the DMA is writing
+the other half:
+\begin{equation}
+    \bar{N} = \frac{1}{100} \sum_{k=0}^{99} N_k .
+\end{equation}
+This double-buffer scheme guarantees that the samples being averaged are never
+overwritten during the computation, and that the main loop only ever reads a
+single, already averaged value. A new average is available every
+$100 / f_s \approx \SI{190}{\micro\second}$. Averaging \num{100} samples also
+attenuates the ripple that the PWM switching superimposes on the current
+signal (Section~\ref{sec:results-current}).
+
+The interrupt handler does only this: it clears the flag, sums \num{100}
+values and sets a ready flag. A DMA transfer, direct-mode or FIFO error sets
+an error flag instead; the main loop reacts to it by stopping the motor if the
+protection is enabled, since the current can no longer be trusted.
+
+\paragraph{Initialisation order.} The order in which the ADC and the DMA are
+enabled is critical. If the ADC starts converting before the DMA stream is
+ready, the first request is lost, the ADC raises an overrun and no further
+request is generated. The sequence used is shown in
+Listing~\ref{lst:adc-dma}. The DDS bit must be set explicitly: without it the
+ADC stops issuing DMA requests after the last transfer of the DMA counter,
+which in circular mode would stop the acquisition after the first
+\num{200} samples.
+
+\begin{lstlisting}[language=C, caption={ADC--DMA start-up sequence (simplified from \texttt{adc\_dma\_init()}).}, label={lst:adc-dma}]
+adc_init(ADC1, &adc_config);              /* 12 bit, continuous, 1 channel   */
+adc_config_channel(ADC1, &channel);       /* IN0, 28-cycle sampling time     */
+
+dma_init(DMA2, DMA_STREAM0, &dma_config); /* circular, 16 bit, periph -> mem */
+dma_config_transfer(DMA2, DMA_STREAM0,
+                    (uint32_t)&ADC1->DR,  /* source: ADC data register       */
+                    (uint32_t)current_adcBuffer, 200U);
+dma_enable_interrupt(DMA2, DMA_STREAM0, HT | TC | error interrupts);
+dma_enable(DMA2, DMA_STREAM0);            /* 1. DMA stream ready first       */
+
+adc_enable(ADC1);                         /* 2. power up the ADC             */
+ADC1->CR2 |= ADC_CR2_DMA;                 /* 3. route conversions to DMA     */
+ADC1->CR2 |= ADC_CR2_DDS;                 /* 4. keep requesting in circular  */
+adc_start_conversion(ADC1);               /* 5. start continuous conversion  */
+\end{lstlisting}
+
+\subsection{Scheduling}
+
+The firmware has no operating system. A SysTick interrupt increments a
+millisecond counter and does nothing else; all the work is done in the main
+loop, driven by software timers that compare the counter with a start time.
+Table~\ref{tab:schedule} lists the periodic tasks.
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabular}{@{}lll@{}}
+        \toprule
+        \textbf{Task} & \textbf{Period} & \textbf{Work done} \\
+        \midrule
+        Current monitoring  & \SI{1}{\milli\second}   & motor state update, overcurrent check, restart logic \\
+        Button scan         & \SI{5}{\milli\second}   & read and debounce the four buttons \\
+        User interface      & \SI{20}{\milli\second}  & process input, render one frame (\SI{50}{\hertz}) \\
+        Encoder \& PID      & \SI{100}{\milli\second} & compute speed and position, run PID update and log trace \\
+        \bottomrule
+    \end{tabular}
+    \caption{Periodic tasks of the main loop.}
+    \label{tab:schedule}
+\end{table}
+
+On every pass the main loop first refreshes the button state, then checks the
+timers and posts one event for each task that is due into a ring buffer of
+eight entries, and finally drains the queue and executes the handlers. The
+current event is posted before the encoder and user-interface events, so the
+protection always runs before the slower display work of the same pass.
+Protection notifications raised by the motor service are posted into the same
+queue and shown as popups by the handler.
+
+Posting never blocks: if the queue is full the event is dropped and an
+overflow counter is incremented, which makes an overloaded loop visible
+instead of silently delaying the protection. A software timer that has missed
+several periods advances its start time by a whole number of periods, so the
+tasks do not accumulate a backlog after a long handler.
+
+The buttons are debounced with a shift register: every \SI{5}{\milli\second}
+the raw level is shifted in, and the state changes only when the last four
+readings agree, that is after \SI{20}{\milli\second} of stable level.

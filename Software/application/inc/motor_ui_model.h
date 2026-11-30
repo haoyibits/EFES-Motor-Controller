@@ -15,6 +15,13 @@ typedef struct {
     float pwm_frequency_khz;
     float pwm_duty_percent;
     float pid_target_speed_percent;
+    float speed_pid_kp;
+    float speed_pid_ki;
+    float speed_pid_kd;
+    float pid_target_revolutions;
+    float pos_pid_kp;
+    float pos_pid_ki;
+    float pos_pid_kd;
     int32_t restart_delay_ms;
     int32_t max_restart_attempts;
     bool overcurrent_protection;
@@ -27,7 +34,14 @@ typedef enum {
     MOTOR_UI_FIELD_PWM_DUTY,
     MOTOR_UI_FIELD_RESTART_DELAY,
     MOTOR_UI_FIELD_MAX_RESTART_ATTEMPTS,
-    MOTOR_UI_FIELD_PID_TARGET_SPEED
+    MOTOR_UI_FIELD_PID_TARGET_SPEED,
+    MOTOR_UI_FIELD_SPEED_PID_KP,
+    MOTOR_UI_FIELD_SPEED_PID_KI,
+    MOTOR_UI_FIELD_SPEED_PID_KD,
+    MOTOR_UI_FIELD_PID_TARGET_REVS,
+    MOTOR_UI_FIELD_POS_PID_KP,
+    MOTOR_UI_FIELD_POS_PID_KI,
+    MOTOR_UI_FIELD_POS_PID_KD
 } Motor_UI_Field_t;
 
 extern Motor_UI_Model_t motor_ui_model;

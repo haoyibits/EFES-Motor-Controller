@@ -1,0 +1,167 @@
+\section{Configuration Storage and User Interface}
+\label{sec:config-ui}
+
+\subsection{SPI Flash Driver}
+
+The configuration is stored in a W25Q128, a \SI{128}{\mega\bit}
+(\SI{16}{\mega\byte}) serial NOR flash. Using it correctly requires respecting
+the properties of NOR flash cells, which shape the whole driver:
+
+\begin{itemize}[nosep]
+    \item \textbf{Programming only clears bits.} A program operation can
+          change a bit from 1 to 0 but not back. A location must be erased,
+          which sets all its bits to 1, before new data can be written.
+    \item \textbf{Erase works on blocks.} The smallest erasable unit is a
+          \SI{4}{\kilo\byte} sector; \SI{64}{\kilo\byte} blocks and the whole
+          chip can also be erased.
+    \item \textbf{Programming works on pages.} At most one \num{256}-byte
+          page can be programmed per command, and the data must not cross a
+          page boundary: the address counter of the device wraps inside the
+          page and would overwrite its beginning.
+    \item \textbf{Write operations take time.} Program and erase are executed
+          internally after the command; the device signals completion
+          through the BUSY bit of its status register.
+    \item \textbf{Writes must be enabled.} Every program or erase command
+          must be preceded by a write-enable command, which sets the WEL
+          bit; the bit is cleared automatically afterwards.
+    \item \textbf{Endurance is limited.} Each sector withstands in the order
+          of \num{100000} program--erase cycles.
+\end{itemize}
+
+Table~\ref{tab:flash-commands} lists the commands used by the driver. Each
+command is one SPI transaction: chip select low, command byte, optional
+\num{24}-bit address, data, chip select high.
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabular}{@{}lll@{}}
+        \toprule
+        \textbf{Command} & \textbf{Code} & \textbf{Use in the driver} \\
+        \midrule
+        Read JEDEC ID        & \code{9F} & check that the device answers as \code{EF 40 18} \\
+        Read status register & \code{05} & poll BUSY, verify WEL \\
+        Write enable         & \code{06} & before every program or erase \\
+        Read data            & \code{03} & read the configuration record \\
+        Page program         & \code{02} & write the configuration record \\
+        Sector erase         & \code{20} & erase the \SI{4}{\kilo\byte} sector of the record \\
+        Release power-down   & \code{AB} & wake the device at start-up \\
+        \bottomrule
+    \end{tabular}
+    \caption{W25Q128 commands used by the driver.}
+    \label{tab:flash-commands}
+\end{table}
+
+The driver turns the properties listed above into checks. A page-program
+request that is longer than a page, crosses a page boundary or exceeds the
+size of the device is refused before any byte is sent. After a write-enable
+command the driver reads the status register back and continues only if WEL
+is really set. Every wait on the BUSY bit is bounded by a poll limit chosen
+for the operation, larger for a sector erase than for a page program, and a
+device that never becomes ready produces a timeout error instead of blocking
+the system. All errors are propagated to the caller.
+
+\subsection{Configuration Record}
+
+The configuration is a single C structure of \num{60} bytes stored at
+address~0 of the flash, fitting well within a single \num{256}-byte page. It
+contains the PWM frequency and duty cycle, the output source, the direction,
+the protection settings (enable, automatic restart, restart delay, maximum
+attempts), the control mode (open-loop PWM, PID speed or PID position), the
+speed and position PID gains ($K_p$, $K_i$, $K_d$) and setpoints (target speed
+percentage, maximum speed and target revolutions), and two integrity fields: a
+magic number (\code{0xA5B6}) at the beginning and a \num{16}-bit checksum at
+the end.
+
+At start-up the firmware first reads the JEDEC identifier to check that the
+flash is present, then reads the record and accepts it only if three
+conditions hold:
+
+\begin{enumerate}[nosep]
+    \item the magic number is correct --- an erased flash reads as
+          \code{0xFFFF} and is recognised here;
+    \item every field is within its valid range, for example a frequency
+          between \SI{100}{\hertz} and \SI{50}{\kilo\hertz};
+    \item the checksum computed over the fields matches the stored one.
+\end{enumerate}
+
+If any check fails, or the flash does not answer, the firmware loads the
+default configuration, in which the output source is \emph{disabled}. A blank,
+corrupted or missing memory therefore always results in a start-up with the
+motor off. The range check is implemented once and shared with the menu, so
+the same rules decide what can be saved and what can be loaded.
+
+A record is saved in four steps: compute the checksum, erase the sector,
+program the record (it fits in one page), and read it back and compare it
+with the copy in RAM. The save is reported as successful only if the
+comparison succeeds.
+
+\subsection{Draft Transaction}
+
+Because every save costs one erase cycle of the sector, and because a
+half-edited configuration must never reach the motor, the menu does not modify
+the live configuration directly. Editing is a transaction:
+
+\begin{itemize}[nosep]
+    \item opening an edit window copies the live configuration into a draft;
+    \item the Up and Down buttons change the draft only;
+    \item Enter validates the draft, makes it the live configuration and
+          writes it to flash exactly once;
+    \item Return, or a timeout without input, discards the draft and restores
+          the displayed value.
+\end{itemize}
+
+Scrolling a value through a hundred steps therefore costs one erase cycle and
+not a hundred, and an invalid value is rejected before it is applied or
+stored.
+
+\subsection{OLED Menu}
+
+The user interface runs on the SSD1309 display at \SI{50}{\hertz} and is
+operated with the four buttons: Up and Down move the selection or change a
+value, Enter opens an item or confirms, Return goes back or cancels.
+Figure~\ref{fig:menu} shows the menu tree. The top levels are shown as icon
+tiles and the lower levels as lists.
+
+\begin{figure}[H]
+    \centering
+    \small
+    \begin{tabular}{@{}l@{}}
+        \textbf{Main menu} \\
+        \quad Motor Settings \\
+        \quad\quad Output Source: Disabled / STM32 / FPGA \\
+        \quad\quad PWM Control: PWM Frequency, PWM Duty, Motor Direction \\
+        \quad\quad PID Speed Control: PID Curve, Target Speed \%, Speed $K_p$/$K_i$/$K_d$, Motor Direction \\
+        \quad\quad PID Position: PID Curve, Target Revs, Pos $K_p$/$K_i$/$K_d$, Motor Direction \\
+        \quad Overcurrent Protection \\
+        \quad\quad Protection Enable, Auto Restart, Restart Delay, Max Attempts \\
+        \quad Device Info \\
+    \end{tabular}
+    \caption{Menu tree.}
+    \label{fig:menu}
+\end{figure}
+
+The menu engine is a generic library of pages, items and value windows; the
+tree above and its callbacks are defined in one application file. The windows
+are bound to typed values owned by a small model that converts between the
+stored configuration and what is displayed --- for example hertz and
+kilohertz --- and forwards commit and cancel to the transaction described
+above. Protection events appear as popups on top of the current page.
+
+\paragraph{Real-time PID curve display.} Both PID menus render a live response
+curve on the OLED without modifying the vendored menu engine, using its
+auxiliary-drawing hook (\code{General\_ShowAuxiliaryFunction}). On every
+\SI{100}{\milli\second} PID step, the motor service appends the triplet
+$(\text{target}, \text{measured}, \text{output})$ to a \num{64}-sample ring
+buffer (\SI{6.4}{\second} of rolling history) exposed through a read-only
+accessor. The plotting widget automatically scales the vertical axis with a
+\SI{10}{\percent} margin and a mode-dependent minimum span (\SI{100}{rpm} for
+speed, \SI{0.5}{rev} for position), prints a single-line telemetry header
+(\code{T}, \code{M}, \code{O}), draws the target setpoint as a dotted reference
+line, and plots the measured encoder trajectory as a solid polyline. Two
+layouts are provided: an inline split-screen plot occupying the lower
+\num{35}~pixels of the \emph{PID Speed Control} and \emph{PID Position} pages
+so the user can observe the step response while tuning gains, and a dedicated
+\emph{PID Curve} sub-page that expands the plot to \num{52}~pixels in height.
+
+\todo[Add photographs of the main menu, an edit window, the live PID curve and a fault popup]

@@ -35,19 +35,47 @@ static uint8_t flash_available = 0U;
 static const Motor_Config_t default_motor_config = {
     .magic_number = MOTOR_CONFIG_MAGIC_NUMBER,
     .pwm_frequency = 10000.0f,       // 10kHz PWM frequency (higher for smoother motor operation)
-    .pwm_duty_cycle = 50.0f,         // 80% duty cycle (higher for reliable motor startup)
+    .pwm_duty_cycle = 50.0f,         // 50% default duty cycle
     .output_source = 0,              // Motor disabled by default
     .overcurrent_protection = 1,     // Enable overcurrent protection
     .motor_direction = 0,            // Clockwise direction
     .auto_restart_enable = 1,        // Enable auto-restart after overcurrent
     .auto_restart_delay_ms = 3000,   // 3 second restart delay
     .max_restart_attempts = 3,       // Maximum 3 restart attempts
-    .motor_control_mode = 0,         // PWM control mode by default
+    .motor_control_mode = MOTOR_CONTROL_MODE_PWM, // PWM control mode by default
     .pid_target_speed_percent = 50.0f, // 50% target speed
     .motor_max_rpm = 3000.0f,        // 3000 RPM maximum speed
+    .speed_pid_kp = 0.05f,           // Default speed PID Kp
+    .speed_pid_ki = 0.01f,           // Default speed PID Ki
+    .speed_pid_kd = 0.00f,           // Default speed PID Kd
+    .pid_target_revolutions = 1.0f,  // Default 1.0 revolution target distance
+    .pos_pid_kp = 40.0f,             // Default position PID Kp
+    .pos_pid_ki = 0.05f,             // Default position PID Ki
+    .pos_pid_kd = 15.0f,             // Default position PID Kd
     .checksum = 0                    // Will be calculated
 };
 
+static uint16_t checksum_add_float(uint16_t checksum, float value)
+{
+    const uint8_t *bytes = (const uint8_t *)&value;
+    for (size_t i = 0U; i < sizeof(float); i++) {
+        checksum += bytes[i];
+    }
+    return checksum;
+}
+
+static const char *control_mode_name(uint8_t mode)
+{
+    switch (mode) {
+        case MOTOR_CONTROL_MODE_PID_SPEED:
+            return "PID Speed";
+        case MOTOR_CONTROL_MODE_PID_POSITION:
+            return "PID Position";
+        case MOTOR_CONTROL_MODE_PWM:
+        default:
+            return "PWM";
+    }
+}
 
 /**
  * @brief Calculate simple checksum for motor configuration data
@@ -61,18 +89,8 @@ static uint16_t motor_config_calculate_checksum(const Motor_Config_t *config)
     
     /* Calculate checksum field by field to avoid padding issues */
     checksum += config->magic_number;
-    
-    /* Convert float to bytes for checksum calculation */
-    const uint8_t *freq_bytes = (const uint8_t *)&config->pwm_frequency;
-    for (size_t i = 0U; i < sizeof(float); i++) {
-        checksum += freq_bytes[i];
-    }
-    
-    const uint8_t *duty_bytes = (const uint8_t *)&config->pwm_duty_cycle;
-    for (size_t i = 0U; i < sizeof(float); i++) {
-        checksum += duty_bytes[i];
-    }
-    
+    checksum = checksum_add_float(checksum, config->pwm_frequency);
+    checksum = checksum_add_float(checksum, config->pwm_duty_cycle);
     checksum += config->output_source;
     checksum += config->overcurrent_protection;
     checksum += config->motor_direction;
@@ -82,15 +100,15 @@ static uint16_t motor_config_calculate_checksum(const Motor_Config_t *config)
     checksum += config->motor_control_mode;
     
     /* PID parameters */
-    const uint8_t *pid_speed_bytes = (const uint8_t *)&config->pid_target_speed_percent;
-    for (size_t i = 0U; i < sizeof(float); i++) {
-        checksum += pid_speed_bytes[i];
-    }
-    
-    const uint8_t *max_rpm_bytes = (const uint8_t *)&config->motor_max_rpm;
-    for (size_t i = 0U; i < sizeof(float); i++) {
-        checksum += max_rpm_bytes[i];
-    }
+    checksum = checksum_add_float(checksum, config->pid_target_speed_percent);
+    checksum = checksum_add_float(checksum, config->motor_max_rpm);
+    checksum = checksum_add_float(checksum, config->speed_pid_kp);
+    checksum = checksum_add_float(checksum, config->speed_pid_ki);
+    checksum = checksum_add_float(checksum, config->speed_pid_kd);
+    checksum = checksum_add_float(checksum, config->pid_target_revolutions);
+    checksum = checksum_add_float(checksum, config->pos_pid_kp);
+    checksum = checksum_add_float(checksum, config->pos_pid_ki);
+    checksum = checksum_add_float(checksum, config->pos_pid_kd);
     
     return checksum;
 }
@@ -157,7 +175,7 @@ uint8_t motor_config_load_from_flash(void)
         
         const char* source_str = (motor_config.output_source == 0) ? "Disabled" :
                                 (motor_config.output_source == 1) ? "STM32" : "FPGA";
-        const char* control_mode_str = (motor_config.motor_control_mode == 0) ? "PWM" : "PID";
+        const char* control_mode_str = control_mode_name(motor_config.motor_control_mode);
         
         SEGGER_RTT_printf(0, "  ✓ Valid config loaded from flash\r\n");
         SEGGER_RTT_printf(0, "  PWM: Freq=%.1fHz, Duty=%.1f%%\r\n", 
@@ -211,7 +229,7 @@ uint8_t motor_config_save_to_flash(void)
 
     const char* source_str = (motor_config.output_source == 0) ? "Disabled" :
                             (motor_config.output_source == 1) ? "STM32" : "FPGA";
-    const char* control_mode_str = (motor_config.motor_control_mode == 0) ? "PWM" : "PID";
+    const char* control_mode_str = control_mode_name(motor_config.motor_control_mode);
     
     SEGGER_RTT_printf(0, "=== Saving motor config to flash ===\r\n");
     SEGGER_RTT_printf(0, "  PWM: Freq=%.1fHz, Duty=%.1f%%\r\n", 

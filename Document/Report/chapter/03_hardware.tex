@@ -1,0 +1,362 @@
+\section{Hardware Design}
+\label{sec:hardware}
+
+\subsection{System Overview}
+
+The hardware is a custom two-layer carrier board. The microcontroller is not
+soldered on it directly: an STM32F407VGT6 core module, which also carries the
+\SI{3.3}{\volt} regulator, the SPI flash and the debug connector, plugs into
+two $2 \times 20$ pin headers of the carrier. The carrier adds everything
+that is specific to this project: the power input, the motor driver, the
+current-sensing circuit, the buttons and the connectors for the motor, the
+display and the FPGA. Figure~\ref{fig:block-diagram} shows the functional
+blocks of the system and Table~\ref{tab:components} lists the main
+components. Figure~\ref{fig:schematic} shows the complete schematic; a full-page copy is in
+Appendix~\ref{app:schematic}. The microcontroller is
+the centre of the system: it generates or delegates the PWM signal, sets the
+direction and enable inputs of the motor driver, samples the motor current,
+counts the encoder pulses and serves the user interface. The complete pin
+assignment is given in Appendix~\ref{app:pinout}.
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+        font=\small,
+        block/.style={draw, rounded corners=2pt, minimum width=2.5cm,
+                      minimum height=0.9cm, align=center},
+        mcu/.style={block, minimum width=3.0cm, minimum height=5.1cm,
+                    fill=gray!10},
+        line/.style={-{Latex}, semithick},
+        lbl/.style={font=\scriptsize, midway, above}
+    ]
+        \node[mcu] (mcu) {STM32F407VGT6};
+
+        \node[block, right=2.4cm of mcu.north east, anchor=north west] (fpga) {Zynq-7020 PL\\PWM generator};
+        \node[block, below=0.5cm of fpga] (drv) {Motor driver\\TB6612FNG};
+        \node[block, below=0.5cm of drv] (cur) {Current sense\\INA169};
+        \node[block, below=0.5cm of cur] (enc) {Quadrature\\encoder};
+        \node[block, minimum width=1.9cm, right=0.7cm of cur] (mot) {DC gear\\motor};
+
+        \node[block, left=2.0cm of mcu.north west, anchor=north east] (oled) {OLED\\SSD1309};
+        \node[block, below=0.5cm of oled] (flash) {SPI flash\\W25Q128};
+        \node[block, below=0.5cm of flash] (btn) {4 buttons};
+        \node[block, below=0.5cm of btn] (dbg) {DAPLink\\SWD + RTT};
+
+        \draw[line] (mcu.east |- fpga) -- node[lbl] {USART2} (fpga);
+        \draw[line] (mcu.east |- drv) -- node[lbl] {PWM, dir, enable} (drv);
+        \draw[line] (cur) -- node[lbl] {ADC1\_IN0} (mcu.east |- cur);
+        \draw[line] (enc) -- node[lbl] {TIM4 A/B} (mcu.east |- enc);
+        \draw[line] (fpga) -- node[font=\scriptsize, midway, right] {PWM} (drv);
+        \draw[line] (drv.east) -| (mot.north);
+        \draw[line] (mot.west) -- (cur.east);
+        \draw[line] (mot.south) |- (enc.east);
+
+        \draw[line] (mcu.west |- oled) -- node[lbl] {I\textsuperscript{2}C1} (oled);
+        \draw[line, {Latex}-{Latex}] (mcu.west |- flash) -- node[lbl] {SPI1} (flash);
+        \draw[line] (btn) -- node[lbl] {GPIO} (mcu.west |- btn);
+        \draw[line, {Latex}-{Latex}] (dbg) -- node[lbl] {SWD} (mcu.west |- dbg);
+    \end{tikzpicture}
+    \caption{Functional block diagram of the system.}
+    \label{fig:block-diagram}
+\end{figure}
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\textwidth]{../PCB/schemetic.pdf}
+    \caption{Schematic of the carrier board.}
+    \label{fig:schematic}
+\end{figure}
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabular}{@{}lll@{}}
+        \toprule
+        \textbf{Function} & \textbf{Component} & \textbf{Interface} \\
+        \midrule
+        Microcontroller  & STM32F407VGT6 core module (Cortex-M4F, \SI{1}{\mega\byte} flash) & two $2 \times 20$ headers \\
+        Motor driver     & TB6612FNG dual H-bridge & PWM input and 3 GPIOs \\
+        Current sensing  & INA169 high-side current monitor, \SI{0.5}{\ohm} shunt & analog, ADC1\_IN0 \\
+        Motor            & brushed DC gear motor, 1:90 gearbox & -- \\
+        Speed feedback   & 13-line quadrature encoder on the motor shaft & TIM4 encoder mode \\
+        Configuration memory & W25Q128, \SI{128}{\mega\bit} NOR flash & SPI1 \\
+        Display          & SSD1309 OLED, \num{128}$\times$\num{64} pixels & I\textsuperscript{2}C1, address \code{0x3C} \\
+        User input       & 4 push buttons (Up, Down, Return, Enter) & GPIO, active low \\
+        PWM co-processor & Zynq-7020 (XC7Z020-CLG484), Smart Zynq SP2 board & USART2, \num{115200} 8N1 \\
+        Debug            & DAPLink probe, SEGGER RTT & SWD \\
+        \bottomrule
+    \end{tabular}
+    \caption{Main components of the system.}
+    \label{tab:components}
+\end{table}
+
+\subsection{Power Supply}
+The board is powered from a USB Type-C connector, used only as a
+\SI{5}{\volt} source. The supply passes through a slide switch and a Schottky
+diode (PMEG2010ER) that protects the source against reverse current, and
+forms the \SI{5}{\volt} rail, decoupled by a \SI{22}{\micro\farad} and a
+\SI{100}{\nano\farad} capacitor. A green LED indicates that the rail is
+present.
+
+The \SI{5}{\volt} rail has two loads. It supplies the core module, whose
+on-board regulator generates the \SI{3.3}{\volt} logic supply; this voltage
+comes back to the carrier through the header and powers the logic side of
+the motor driver, the encoder and the display. It also supplies the motor,
+through the shunt resistor of the current-sensing circuit. Motor and logic
+therefore share one \SI{5}{\volt} source, which is adequate for the small
+gear motor used here.
+
+\subsection{Motor Driver Stage}
+The motor is driven by a TB6612FNG, a dual MOSFET H-bridge of which only
+channel~A is used. Table~\ref{tab:driver-pins} shows its connections. The
+power supply of the bridge (VM) is the \SI{5}{\volt} rail taken after the
+current shunt, so that all the motor current flows through the shunt; the
+logic supply is \SI{3.3}{\volt}, the same as the microcontroller, so the
+control inputs need no level shifting. Both supplies are decoupled close to
+the device by a \SI{10}{\micro\farad} and a \SI{100}{\nano\farad} capacitor.
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabular}{@{}lll@{}}
+        \toprule
+        \textbf{Driver pin} & \textbf{Connected to} & \textbf{Function} \\
+        \midrule
+        PWMA       & PWM net, from the source-selection header & sets the average motor voltage \\
+        AIN1, AIN2 & PB0, PB1 & select the direction of rotation \\
+        STBY       & PE7      & enable; low puts the driver in standby \\
+        AO1, AO2   & motor connector & motor terminals \\
+        VM         & \SI{5}{\volt} rail after the shunt & bridge supply \\
+        VCC        & \SI{3.3}{\volt} & logic supply \\
+        \bottomrule
+    \end{tabular}
+    \caption{Connections of the TB6612FNG.}
+    \label{tab:driver-pins}
+\end{table}
+
+Driving AIN1 and AIN2 with opposite levels selects clockwise or
+counter-clockwise rotation. The firmware uses the standby input as the motor
+enable: driving it low, together with both direction inputs, is the safe
+state used at power-up and after a fault.
+
+The PWM input of the driver is not wired to a fixed source. A three-pin
+header carries the PWM output of the microcontroller (TIM3\_CH1 on PB4), the
+PWM input of the driver and the PWM output of the FPGA; a jumper connects the
+driver to one of the two sources. In both positions the direction and enable
+inputs stay under the control of the microcontroller, so the overcurrent
+protection can stop the motor regardless of which device generates the PWM.
+
+The default PWM frequency is set to \SI{10}{\kilo\hertz} (with \SI{20}{\kilo\hertz}
+commonly used during testing), balancing three constraints: staying at or above
+the upper edge of human hearing to suppress audible motor whine, remaining well
+below the \SI{100}{\kilo\hertz} maximum switching frequency of the TB6612FNG to
+keep switching losses low, and preserving fine duty-cycle resolution on TIM3
+(\SI{0.012}{\percent} at \SI{10}{\kilo\hertz} and \SI{0.024}{\percent} at
+\SI{20}{\kilo\hertz}).
+
+\subsection{Current Sensing Chain}
+The motor current is measured on the high side, between the \SI{5}{\volt}
+rail and the supply pin of the H-bridge, with an INA169 current monitor.
+High-side sensing leaves the ground of the motor driver undisturbed and also
+detects a short of a motor terminal to ground. Figure~\ref{fig:sense-chain}
+shows the signal chain.
+
+\begin{figure}[H]
+    \centering
+    \begin{tikzpicture}[
+        font=\small,
+        block/.style={draw, rounded corners=2pt, minimum width=2.3cm,
+                      minimum height=1.0cm, align=center},
+        line/.style={-{Latex}, semithick},
+        lbl/.style={font=\scriptsize, midway, above}
+    ]
+        \node[block] (shunt) {Shunt\\$R_S = \SI{0.5}{\ohm}$};
+        \node[block, right=0.9cm of shunt] (ina) {INA169\\\SI{1000}{\micro\ampere\per\volt}};
+        \node[block, right=0.9cm of ina] (load) {Load and filter\\\SI{62}{\kilo\ohm} $\parallel$ \SI{1}{\nano\farad}};
+        \node[block, right=0.9cm of load] (prot) {Protection\\\SI{1}{\kilo\ohm} + clamp};
+        \node[block, right=0.9cm of prot] (adc) {ADC1\_IN0\\12 bit};
+        \draw[line] (shunt) -- (ina);
+        \draw[line] (ina) -- (load);
+        \draw[line] (load) -- (prot);
+        \draw[line] (prot) -- (adc);
+    \end{tikzpicture}
+    \caption{Current-sensing signal chain.}
+    \label{fig:sense-chain}
+\end{figure}
+
+\paragraph{Gain.} The INA169 converts the voltage across the shunt $R_S$ into
+an output current with a transconductance
+$g_m = \SI{1000}{\micro\ampere\per\volt}$; a load resistor $R_L$ converts
+this current back into a voltage referred to ground:
+\begin{equation}
+    V_\mathrm{out} = I_\mathrm{motor} \, R_S \, g_m \, R_L
+                   = I_\mathrm{motor} \cdot \SI{0.5}{\ohm} \cdot
+                     \SI{1000}{\micro\ampere\per\volt} \cdot \SI{62}{\kilo\ohm}
+                   = I_\mathrm{motor} \cdot \SI{31}{\volt\per\ampere} .
+    \label{eq:ina169}
+\end{equation}
+The gain is set by $R_L$ and was chosen so that the current range of the
+motor fills the input range of the ADC: the full scale of \SI{3.3}{\volt}
+corresponds to \SI{106}{\milli\ampere}. At this current the shunt drops only
+\SI{53}{\milli\volt}, about \SI{1}{\percent} of the motor supply.
+
+\paragraph{Conversion.} The ADC works with \num{12}-bit resolution and a
+\SI{3.3}{\volt} reference, so the conversion result $N$ and the current are
+related by
+\begin{equation}
+    I_\mathrm{motor} = \frac{N}{4096} \cdot
+                       \frac{\SI{3.3}{\volt}}{\SI{31}{\volt\per\ampere}}
+                     = N \cdot \SI{26}{\micro\ampere} .
+    \label{eq:adc-counts}
+\end{equation}
+The protection thresholds are defined in ADC counts. Table~\ref{tab:thresholds}
+gives the corresponding voltages and currents.
+
+\begin{table}[H]
+    \centering
+    \small
+    \begin{tabular}{@{}lrrr@{}}
+        \toprule
+        \textbf{Threshold} & \textbf{ADC counts} & \textbf{Voltage at the ADC} & \textbf{Motor current} \\
+        \midrule
+        Start-up (first \SI{2}{\second}) & \num{3800} & \SI{3.06}{\volt} & \SI{98.8}{\milli\ampere} \\
+        Running                          & \num{3200} & \SI{2.58}{\volt} & \SI{83.2}{\milli\ampere} \\
+        \bottomrule
+    \end{tabular}
+    \caption{Overcurrent thresholds.}
+    \label{tab:thresholds}
+\end{table}
+
+\paragraph{Filtering.} A \SI{1}{\nano\farad} capacitor in parallel with $R_L$
+forms a first-order low-pass filter with time constant
+$R_L C = \SI{62}{\micro\second}$, that is a cut-off frequency of
+\begin{equation}
+    f_c = \frac{1}{2 \pi R_L C} \approx \SI{2.6}{\kilo\hertz} .
+\end{equation}
+The filter attenuates the ripple at the PWM frequency before sampling, by a
+factor of about eight at \SI{20}{\kilo\hertz}, and reduces the aliasing of
+the switching harmonics. The capacitor also serves as a charge reservoir for
+the sample-and-hold capacitor of the ADC, which is three orders of magnitude
+smaller, so the high output resistance of the stage does not limit the
+sampling. The remaining ripple is removed digitally by the averaging
+described in Section~\ref{sec:adc-dma}.
+
+\paragraph{Input protection.} The INA169 is supplied from \SI{5}{\volt}, so
+with a large current its output can rise above the \SI{3.3}{\volt} supply of
+the microcontroller. A \SI{1}{\kilo\ohm} series resistor and a Schottky diode
+to the \SI{3.3}{\volt} rail clamp the voltage at the ADC pin and limit the
+current into the clamp. A current above the full scale therefore reads as
+the maximum code, which is above both thresholds and trips the protection.
+
+\subsection{Encoder Interface}
+
+The motor carries a quadrature encoder with \num{13} lines per revolution of
+the motor shaft, ahead of the 1:90 gearbox. Its two channels A and B are
+connected to PD12 and PD13, the channel~1 and channel~2 inputs of TIM4, with
+the internal pull-ups enabled. TIM4 runs in hardware encoder mode and counts
+every edge of both channels, which gives
+\begin{equation}
+    13 \times 4 \times 90 = \num{4680}
+\end{equation}
+counts per revolution of the output shaft. A digital input filter is enabled
+on both channels to reject glitches.
+
+The encoder is supplied from the \SI{3.3}{\volt} rail through the six-pin
+motor connector, which also carries the two motor terminals and ground. Its
+outputs therefore already have the logic level of the microcontroller and
+are connected to the timer inputs directly.
+
+\subsection{Memory, Display and FPGA Interfaces}
+
+\textbf{SPI flash.} The W25Q128 is connected to SPI1: PA5 (SCK), PA6 (MISO),
+PA7 (MOSI), with PA4 used as a software-controlled chip select. The bus runs
+in SPI mode~0 (CPOL~=~0, CPHA~=~0), MSB first, at
+$\SI{84}{\mega\hertz}/8 = \SI{10.5}{\mega\hertz}$.
+
+\textbf{OLED display.} The SSD1309 is connected to I2C1 on PB6 (SCL) and PB7
+(SDA) at \SI{400}{\kilo\hertz}, with \num{7}-bit address \code{0x3C}.
+
+\textbf{FPGA link.} USART2 connects the microcontroller to the PL of the Zynq
+board: PD5 (TX) goes to pin~1 of connector J6 of the Smart Zynq SP2 board
+(FPGA pin U22) and PD6 (RX) comes from pin~2 (FPGA pin T22). The PWM output of
+the FPGA is on pin~3 of J6 (FPGA pin W22) and goes to the PWM input of the
+motor driver. The I/O bank of J6 is powered at \SI{3.3}{\volt}, the same level
+as the microcontroller, so no level shifting is needed; the two boards share
+a common ground.
+
+On the carrier, the display and the FPGA each have a four-pin connector:
+SDA, SCL, \SI{3.3}{\volt} and ground for the display; TX, RX, the FPGA PWM
+signal and ground for the FPGA. The carrier has no pull-up resistors on the
+I2C lines.
+
+% 还缺: I2C 上拉在哪里 (OLED 模块上?) 以及阻值. 另外 W25Q128 在原理图上没有出现,
+%   PA4-PA7 在底板上也没有连线, 所以上面写的是 "flash 在核心板上", 请确认.
+\todo[State where the I2C pull-up resistors are and their value]
+
+\subsection{Clock}
+
+The system clock is \SI{168}{\mega\hertz}, generated by the PLL from the
+internal \SI{16}{\mega\hertz} RC oscillator (HSI): the input is divided by
+$M = 8$ to \SI{2}{\mega\hertz}, multiplied by $N = 168$ to a VCO frequency of
+\SI{336}{\mega\hertz}, and divided by $P = 2$. The bus clocks are
+\SI{168}{\mega\hertz} for AHB, \SI{42}{\mega\hertz} for APB1 and
+\SI{84}{\mega\hertz} for APB2, the maximum allowed on each bus; the timers on
+APB1, including TIM3 and TIM4, are clocked at \SI{84}{\mega\hertz}. The flash
+access time is set to five wait states, as required at this frequency.
+
+The clock driver also supports the external crystal (HSE) as PLL source, but
+the firmware currently selects the HSI, because the HSE configuration has not
+yet been validated on the PCB. The consequence is a lower frequency accuracy:
+the HSI is factory-trimmed to about \SI{1}{\percent}, which directly affects
+the PWM frequency and the UART baud rate. A \SI{1}{\percent} baud-rate error
+is well within the tolerance of an 8N1 UART link.
+
+\subsection{PCB Layout}
+The carrier is a two-layer board. Figure~\ref{fig:pcb} shows the two copper
+layers.
+
+\begin{figure}[H]
+    \centering
+    \begin{subfigure}{0.49\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{../PCB/top.png}
+        \caption{Top layer.}
+        \label{fig:pcb-top}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.49\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{../PCB/buttom.png}
+        \caption{Bottom layer.}
+        \label{fig:pcb-bottom}
+    \end{subfigure}
+    \caption{Copper layers of the carrier board.}
+    \label{fig:pcb}
+\end{figure}
+
+\begin{itemize}[nosep]
+    \item \textbf{Ground.} Both layers are filled with a ground pour, and the
+          two pours are stitched together by a regular grid of vias. Every
+          signal has a ground return directly underneath or beside it, and
+          the pour gives the motor current a low-impedance return path.
+    \item \textbf{Power path.} The \SI{5}{\volt} path from the USB connector
+          through the switch, the diode and the shunt to the motor driver is
+          routed with wide traces on the bottom layer, since it carries the
+          motor current.
+    \item \textbf{Placement.} The power input and the current-sensing
+          circuit are placed together at one edge of the board, next to the
+          USB connector. The INA169 sits beside the shunt, so the two sense
+          traces are short.
+    \item \textbf{Mechanics.} The core module sits in the centre on its two
+          headers, the four buttons in one corner. A cut-out and four
+          positioning holes hold the motor, and four mounting holes are
+          placed at the corners.
+\end{itemize}
+
+% 上面的布局描述是我从两张铜层图上读出来的, 请对照实际板子确认, 尤其是
+%   "开槽和定位孔是用来固定电机的" 这一条. 还可以补: 板子尺寸, 板厂和工艺.
+\todo[Add the board dimensions and a photograph of the assembled board]
+
+\subsection{Board Bring-up with the ST HAL}
+% 写什么: 上板后用 HAL 重新验证的结果, 相对面包板的改进, 发现并修掉的硬件问题.
+\todo

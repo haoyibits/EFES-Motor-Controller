@@ -32,9 +32,16 @@ bool motor_config_values_valid(const Motor_Config_t *config)
         config->auto_restart_enable > 1U ||
         config->auto_restart_delay_ms < 1000U || config->auto_restart_delay_ms > 60000U ||
         config->max_restart_attempts < 1U || config->max_restart_attempts > 10U ||
-        config->motor_control_mode > 1U ||
+        config->motor_control_mode > MOTOR_CONTROL_MODE_PID_POSITION ||
         config->pid_target_speed_percent < 0.0f || config->pid_target_speed_percent > 100.0f ||
-        config->motor_max_rpm < 100.0f || config->motor_max_rpm > 50000.0f) {
+        config->motor_max_rpm < 100.0f || config->motor_max_rpm > 50000.0f ||
+        config->speed_pid_kp < 0.0f || config->speed_pid_kp > 1000.0f ||
+        config->speed_pid_ki < 0.0f || config->speed_pid_ki > 1000.0f ||
+        config->speed_pid_kd < 0.0f || config->speed_pid_kd > 1000.0f ||
+        config->pid_target_revolutions < 0.0f || config->pid_target_revolutions > 1000.0f ||
+        config->pos_pid_kp < 0.0f || config->pos_pid_kp > 1000.0f ||
+        config->pos_pid_ki < 0.0f || config->pos_pid_ki > 1000.0f ||
+        config->pos_pid_kd < 0.0f || config->pos_pid_kd > 1000.0f) {
         return false;
     }
 

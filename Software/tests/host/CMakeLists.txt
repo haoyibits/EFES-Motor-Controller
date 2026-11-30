@@ -48,7 +48,14 @@ target_include_directories(test_encoder PRIVATE
     ${SOFTWARE_DIR}/drivers/cmsis/Device/ST/STM32F4xx/Include
 )
 
-foreach(test_name test_app_core test_fpga_protocol test_encoder)
+add_executable(test_pid_controller
+    test_pid_controller.c
+    ${SOFTWARE_DIR}/application/src/pid_controller.c
+)
+target_include_directories(test_pid_controller PRIVATE ${SOFTWARE_DIR}/application/inc)
+target_link_libraries(test_pid_controller PRIVATE m)
+
+foreach(test_name test_app_core test_fpga_protocol test_encoder test_pid_controller)
     target_compile_options(${test_name} PRIVATE -Wall)
     add_test(NAME ${test_name} COMMAND ${test_name})
 endforeach()
